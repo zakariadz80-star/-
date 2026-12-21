@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Globe, LogIn, Plus, Wifi, X, Info } from 'lucide-react';
+import { Globe, LogIn, Plus, RefreshCw, Wifi, X, Info } from 'lucide-react';
 import type { MultiplayerMode } from '../game/types.ts';
 
 interface MultiplayerMenuModalProps {
   initialMode?: MultiplayerMode;
   nativeLanHostAvailable: boolean;
+  onRefreshNativeLan?: () => boolean;
   onCreateRoom: (mode: MultiplayerMode) => void;
   onJoinRoom: (mode: MultiplayerMode) => void;
   onClose: () => void;
@@ -13,6 +14,7 @@ interface MultiplayerMenuModalProps {
 export function MultiplayerMenuModal({
   initialMode = 'online',
   nativeLanHostAvailable,
+  onRefreshNativeLan,
   onCreateRoom,
   onJoinRoom,
   onClose,
@@ -52,7 +54,10 @@ export function MultiplayerMenuModal({
 
           <button
             type="button"
-            onClick={() => setSelectedMode('lan')}
+            onClick={() => {
+              setSelectedMode('lan');
+              onRefreshNativeLan?.();
+            }}
             className={`btn-arena flex flex-col items-center justify-center gap-1.5 py-3 px-3 rounded-2xl border-2 transition-colors ${
               selectedMode === 'lan'
                 ? 'bg-[#065f46] border-[#10b981] text-white shadow-[0_4px_0_#022c22]'
@@ -85,12 +90,24 @@ export function MultiplayerMenuModal({
               <li>يدخل الأصدقاء عنوان IP الظاهر لدى المضيف + رمز الغرفة للانضمام فوراً.</li>
             </ol>
             {!nativeLanHostAvailable && (
-              <div className="flex items-start gap-2 rounded-xl bg-amber-500/15 border border-amber-400/40 p-2.5 text-amber-200 font-bold">
-                <Info className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  ملاحظة المتصفح: استضافة خادم Hotspot محلي تعمل داخل نسخة تطبيق Android (APK).
-                  في المتصفح يمكنك الانضمام لغرفة محلية يعمل مضيفها على الهاتف أو شبكة Wi-Fi.
-                </span>
+              <div className="flex flex-col gap-2 rounded-xl bg-amber-500/15 border border-amber-400/40 p-2.5 text-amber-200 font-bold">
+                <div className="flex items-start gap-2">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    ملاحظة: جسر خادم Hotspot المحلي (AndroidLanServer) غير مفعّل حالياً. يعمل داخل
+                    نسخة تطبيق Android (APK) فقط؛ في المتصفح يمكنك الانضمام عبر IP.
+                  </span>
+                </div>
+                {onRefreshNativeLan && (
+                  <button
+                    type="button"
+                    onClick={() => onRefreshNativeLan()}
+                    className="self-start inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-300/40 text-amber-100 text-[11px] font-bold"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>إعادة فحص خادم Android</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -101,12 +118,11 @@ export function MultiplayerMenuModal({
           <button
             type="button"
             onClick={() => onCreateRoom(selectedMode)}
-            disabled={selectedMode === 'lan' && !nativeLanHostAvailable}
             className={`btn-arena flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-display font-extrabold text-sm sm:text-base border-2 whitespace-nowrap ${
               selectedMode === 'lan'
                 ? nativeLanHostAvailable
                   ? 'bg-[#059669] text-white border-[#022c22] shadow-[0_4px_0_#022c22]'
-                  : 'bg-slate-700 text-slate-300 border-slate-600 cursor-not-allowed opacity-70'
+                  : 'bg-[#065f46]/80 text-emerald-100 border-emerald-500/40 shadow-[0_4px_0_#022c22]'
                 : 'bg-[#ea580c] text-white border-[#7c2d12] shadow-[0_4px_0_#7c2d12]'
             }`}
           >

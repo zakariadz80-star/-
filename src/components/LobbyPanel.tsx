@@ -5,6 +5,7 @@ import {
   Crown,
   Palette,
   Play,
+  RefreshCw,
   Share2,
   Wifi,
   WifiOff,
@@ -27,6 +28,7 @@ interface LobbyPanelProps {
   isHost: boolean;
   errorMessage?: string | null;
   onCopyCode: () => void;
+  onRefreshLanIp?: () => void;
   onShareInvite: () => Promise<boolean>;
   onOpenCustomizer: () => void;
   onOpenStages: () => void;
@@ -41,6 +43,7 @@ export function LobbyPanel({
   isHost,
   errorMessage,
   onCopyCode,
+  onRefreshLanIp,
   onShareInvite,
   onOpenCustomizer,
   onOpenStages,
@@ -161,14 +164,27 @@ export function LobbyPanel({
                 {lanAddress}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyIp}
-              className="btn-arena flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#059669] text-white text-xs font-bold border border-[#022c22]"
-            >
-              {copiedIp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedIp ? 'تم نسخ IP' : 'نسخ IP'}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {onRefreshLanIp && (
+                <button
+                  type="button"
+                  onClick={onRefreshLanIp}
+                  aria-label="تحديث عنوان IP"
+                  className="btn-arena flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-900/80 text-emerald-100 text-xs font-bold border border-emerald-500/45"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>تحديث IP</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyIp}
+                className="btn-arena flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#059669] text-white text-xs font-bold border border-[#022c22]"
+              >
+                {copiedIp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedIp ? 'تم نسخ IP' : 'نسخ IP'}</span>
+              </button>
+            </div>
           </div>
         )}
 

@@ -165,6 +165,7 @@ export default function App() {
   const engineRef = useRef<QafzatGameEngine | null>(null);
   const netRef = useRef<MultiplayerClient | null>(null);
   const lanHostRef = useRef<LanHostController | null>(null);
+  const lanIpRefreshTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
 
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
@@ -173,7 +174,7 @@ export default function App() {
   );
   const [screen, setScreen] = useState<GameScreen>('menu');
   const [mpMode, setMpMode] = useState<MultiplayerMode>('online');
-  const [nativeLanAvailable] = useState(() => isNativeLanHostAvailable());
+  const [nativeLanAvailable, setNativeLanAvailable] = useState(() => isNativeLanHostAvailable());
   const [activeModal, setActiveModal] = useState<
     'multiplayer' | 'stages' | 'characters' | 'settings' | 'create' | 'join' | null
   >(null);
@@ -231,11 +232,43 @@ export default function App() {
   };
 
   const stopLanHost = () => {
+    if (lanIpRefreshTimerRef.current !== null) {
+      window.clearTimeout(lanIpRefreshTimerRef.current);
+      lanIpRefreshTimerRef.current = null;
+    }
     if (lanHostRef.current) {
       lanHostRef.current.stop();
       lanHostRef.current = null;
     }
   };
+
+  const refreshNativeLanAvailability = () => {
+    const available = isNativeLanHostAvailable();
+    setNativeLanAvailable(available);
+    return available;
+  };
+
+  const handleRefreshLanIp = () => {
+    lanHostRef.current?.refreshIp();
+  };
+
+  useEffect(() => {
+    const handleFocus = () => {
+      setNativeLanAvailable(isNativeLanHostAvailable());
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeModal === 'multiplayer' || activeModal === 'create') {
+      setNativeLanAvailable(isNativeLanHostAvailable());
+    }
+  }, [activeModal]);
 
   const runCountdown = (endsAtMs: number, getNowMs: () => number, onGo: () => void) => {
     clearCountdownTimer();
@@ -656,6 +689,7 @@ export default function App() {
     setJoinError(null);
     if (mpMode === 'lan') {
       stopLanHost();
+      refreshNativeLanAvailability();
       const host = new LanHostController(LAN_DEFAULT_PORT);
       const started = host.start();
       if (!started.ok) {
@@ -674,6 +708,10 @@ export default function App() {
         settings.selectedMode,
         sanitizeTargetPlayerCount(settings.selectedStageId, settings.selectedTargetPlayers)
       );
+      lanIpRefreshTimerRef.current = window.setTimeout(() => {
+        lanIpRefreshTimerRef.current = null;
+        lanHostRef.current?.refreshIp();
+      }, 1200);
       return;
     }
 
@@ -910,6 +948,7 @@ export default function App() {
           isHost={isHost}
           errorMessage={joinError}
           onCopyCode={handleCopyCode}
+          onRefreshLanIp={isHost && room.isLan ? handleRefreshLanIp : undefined}
           onShareInvite={handleShareInvite}
           onOpenCustomizer={() => setActiveModal('characters')}
           onOpenStages={() => setActiveModal('stages')}
@@ -1383,8 +1422,12 @@ export default function App() {
         <MultiplayerMenuModal
           initialMode={mpMode}
           nativeLanHostAvailable={nativeLanAvailable}
+          onRefreshNativeLan={refreshNativeLanAvailability}
           onCreateRoom={(mode) => {
             engineRef.current?.audio.click();
+            if (mode === 'lan') {
+              refreshNativeLanAvailability();
+            }
             setMpMode(mode);
             setJoinError(null);
             setActiveModal('create');
@@ -1403,6 +1446,7 @@ export default function App() {
         <CreateRoomModal
           defaultPlayerName={settings.playerName}
           mpMode={mpMode}
+          nativeLanHostAvailable={nativeLanAvailable}
           errorMessage={joinError}
           onCreate={handleCreateRoom}
           onClose={() => setActiveModal(null)}

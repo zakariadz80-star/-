@@ -143,6 +143,7 @@ export class MultiplayerClient {
   private tearDownTransport(): void {
     this.clearReconnectTimer();
     this.pendingMessages = [];
+    this.playerId = null;
     if (this.localHostHandle) {
       const h = this.localHostHandle;
       this.localHostHandle = null;
@@ -203,6 +204,7 @@ export class MultiplayerClient {
     this.hasConnectedOnce = true;
     this.manualDisconnect = false;
     this.serverClockOffsetMs = 0;
+    this.playerId = null;
     this.clearActiveToken();
 
     this.localHostHandle = hostController.attachLocalClient((jsonPayload) => {
@@ -405,7 +407,9 @@ export class MultiplayerClient {
     targetPlayerCount?: number
   ): void {
     this.manualDisconnect = false;
-    this.connect();
+    if (this.transportKind !== 'lan_host') {
+      this.connect();
+    }
     this.send({
       type: 'room:create',
       roomName,
@@ -420,7 +424,9 @@ export class MultiplayerClient {
 
   public joinRoom(code: string, name: string, appearance: CharacterAppearance): void {
     this.manualDisconnect = false;
-    this.connect();
+    if (this.transportKind !== 'lan_host') {
+      this.connect();
+    }
     this.send({ type: 'room:join', code: code.trim().toUpperCase(), name, appearance });
   }
 

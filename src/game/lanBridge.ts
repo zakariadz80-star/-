@@ -6,6 +6,8 @@ interface AndroidLanServerNative {
   isRunning: () => boolean;
   getPort: () => number;
   getLocalIp: () => string;
+  isIpDetected?: () => boolean;
+  getLastError?: () => string;
   getClientCount: () => number;
   sendToClient: (clientId: string, jsonPayload: string) => void;
   broadcast: (jsonPayload: string) => void;
@@ -52,6 +54,47 @@ export function getNativeLanIp(): string {
     // ignore
   }
   return '192.168.43.1';
+}
+
+export function isNativeLanIpDetected(): boolean {
+  try {
+    const fn = window.AndroidLanServer?.isIpDetected;
+    if (typeof fn === 'function') {
+      return Boolean(fn.call(window.AndroidLanServer));
+    }
+    const ip = window.AndroidLanServer?.getLocalIp?.();
+    return Boolean(ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip.trim()));
+  } catch {
+    return false;
+  }
+}
+
+export function getNativeLanLastError(): string {
+  try {
+    const raw = window.AndroidLanServer?.getLastError?.();
+    return typeof raw === 'string' ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function formatLanStartErrorAr(port: number, rawDetail: string): string {
+  const detail = rawDetail.trim();
+  const lower = detail.toLowerCase();
+
+  if (!detail) {
+    return `تعذّر تشغيل خادم Hotspot المحلي على المنفذ ${port} (لم يبلّغ النظام عن سبب محدد). أغلق التطبيق تماماً ثم افتحه وتأكد من تشغيل نقطة الاتصال (Hotspot).`;
+  }
+  if (lower.includes('bindexception') || lower.includes('address already in use') || lower.includes('eaddrinuse')) {
+    return `تعذّر تشغيل الخادم المحلي لأن المنفذ ${port} مستخدم حالياً (${detail}). أغلق أي نسخة أخرى من اللعبة ثم أعد المحاولة.`;
+  }
+  if (lower.includes('securityexception') || lower.includes('permission') || lower.includes('eacces')) {
+    return `رفض النظام صلاحية فتح الخادم المحلي على المنفذ ${port} (${detail}). تأكد من تثبيت أحدث نسخة APK بصلاحيات الشبكة.`;
+  }
+  if (lower.includes('not initialized') || lower.includes('null')) {
+    return `خادم Android المحلي غير مهيّأ بعد (${detail}). أغلق التطبيق وافتحه مرة أخرى ثم جرّب إنشاء الغرفة.`;
+  }
+  return `تعذّر تشغيل خادم Hotspot المحلي على المنفذ ${port}. السبب: ${detail}`;
 }
 
 /**
@@ -143,12 +186,21 @@ export class LanHostController {
     );
   }
 
-  public start(): { ok: boolean; ip: string; port: number; nativeServerActive: boolean; errorAr?: string } {
+  public start(): {
+    ok: boolean;
+    ip: string;
+    port: number;
+    ipDetected: boolean;
+    nativeServerActive: boolean;
+    errorAr?: string;
+    errorDetail?: string;
+  } {
     if (this.running) {
       return {
         ok: true,
         ip: this.localIp,
         port: this.port,
+        ipDetected: isNativeLanIpDetected(),
         nativeServerActive: Boolean(this.native),
       };
     }
@@ -158,9 +210,11 @@ export class LanHostController {
         ok: false,
         ip: this.localIp,
         port: this.port,
+        ipDetected: false,
         nativeServerActive: false,
+        errorDetail: 'AndroidLanServer bridge missing',
         errorAr:
-          'استضافة غرفة Hotspot بدون إنترنت متاحة داخل تطبيق Android (APK). يمكنك حالياً الانضمام لغرفة عبر عنوان IP أو استخدام اللعب عبر الإنترنت.',
+          'لا يمكن تشغيل خادم Hotspot المحلي لأن جسر خادم Android (AndroidLanServer) غير متوفر. ثبّت أحدث نسخة APK من اللعبة على هاتف Android ثم أعد المحاولة (داخل المتصفح يمكنك الانضمام فقط عبر IP).',
       };
     }
 
@@ -179,16 +233,20 @@ export class LanHostController {
     try {
       const started = this.native.startServer(this.port);
       if (!started) {
+        const rawErr = getNativeLanLastError();
         delete window.__qafzatLanBridge;
         return {
           ok: false,
           ip: this.localIp,
           port: this.port,
+          ipDetected: false,
           nativeServerActive: false,
-          errorAr: 'تعذّر تشغيل خادم Hotspot المحلي على المنفذ 8787. أغلق التطبيق وأعد المحاولة.',
+          errorDetail: rawErr || 'startServer returned false',
+          errorAr: formatLanStartErrorAr(this.port, rawErr),
         };
       }
       this.localIp = getNativeLanIp();
+      const detected = isNativeLanIpDetected();
       this.port = this.native.getPort() || this.port;
       this.core.setHostEndpoint(this.localIp, this.port);
       this.running = true;
@@ -196,16 +254,21 @@ export class LanHostController {
         ok: true,
         ip: this.localIp,
         port: this.port,
+        ipDetected: detected,
         nativeServerActive: true,
       };
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err || '');
+      const rawErr = getNativeLanLastError() || msg;
       delete window.__qafzatLanBridge;
       return {
         ok: false,
         ip: this.localIp,
         port: this.port,
+        ipDetected: false,
         nativeServerActive: false,
-        errorAr: 'حدث خطأ أثناء تشغيل خادم Hotspot المحلي.',
+        errorDetail: rawErr,
+        errorAr: formatLanStartErrorAr(this.port, rawErr),
       };
     }
   }

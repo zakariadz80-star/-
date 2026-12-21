@@ -11,8 +11,10 @@ let xml = fs.readFileSync(manifestPath, 'utf8');
 const requiredPermissions = [
   'android.permission.INTERNET',
   'android.permission.ACCESS_NETWORK_STATE',
+  'android.permission.CHANGE_NETWORK_STATE',
   'android.permission.ACCESS_WIFI_STATE',
   'android.permission.CHANGE_WIFI_MULTICAST_STATE',
+  'android.permission.WAKE_LOCK',
 ];
 
 for (const perm of requiredPermissions) {
@@ -81,11 +83,14 @@ fs.mkdirSync(pkgDir, { recursive: true });
 const lanServerPath = path.join(pkgDir, 'LanWebSocketServer.java');
 const lanServerCode = `package com.qafzatalabtal.game;
 
+import android.util.Base64;
+import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.BindException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -94,7 +99,6 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.Base64;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Locale;
@@ -117,6 +121,7 @@ public class LanWebSocketServer {
         void onClientClose(String clientId);
     }
 
+    private static final String TAG = "QafzatLan";
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final int MAX_HEADER_BYTES = 16 * 1024;
     private static final int MAX_FRAME_BYTES = 256 * 1024;
@@ -130,33 +135,60 @@ public class LanWebSocketServer {
     private Thread acceptThread;
     private ExecutorService clientPool;
     private int boundPort = 8787;
+    private volatile String lastError = "";
 
     public LanWebSocketServer(Listener listener) {
         this.listener = listener;
     }
 
-    public synchronized boolean start(int port) {
-        if (running.get()) {
-            return true;
-        }
-        int targetPort = (port > 0 && port <= 65535) ? port : 8787;
-        try {
-            ServerSocket ss = new ServerSocket();
-            ss.setReuseAddress(true);
-            ss.bind(new InetSocketAddress("0.0.0.0", targetPort), 16);
-            this.serverSocket = ss;
-            this.boundPort = ss.getLocalPort();
-            this.clientPool = Executors.newCachedThreadPool();
-            this.running.set(true);
+    public String getLastError() {
+        return lastError != null ? lastError : "";
+    }
 
-            this.acceptThread = new Thread(this::acceptLoop, "QafzatLanAccept");
-            this.acceptThread.setDaemon(true);
-            this.acceptThread.start();
+    public synchronized boolean start(int port) {
+        if (running.get() && serverSocket != null && !serverSocket.isClosed()) {
+            lastError = "";
             return true;
-        } catch (IOException e) {
-            stop();
-            return false;
         }
+        stop();
+        lastError = "";
+        int targetPort = (port > 0 && port <= 65535) ? port : 8787;
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                ServerSocket ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress("0.0.0.0", targetPort), 16);
+                this.serverSocket = ss;
+                this.boundPort = ss.getLocalPort();
+                this.clientPool = Executors.newCachedThreadPool();
+                this.running.set(true);
+
+                this.acceptThread = new Thread(this::acceptLoop, "QafzatLanAccept");
+                this.acceptThread.setDaemon(true);
+                this.acceptThread.start();
+                Log.i(TAG, "LAN WebSocket server started on 0.0.0.0:" + this.boundPort);
+                return true;
+            } catch (BindException e) {
+                lastError = "BindException: " + (e.getMessage() != null ? e.getMessage() : ("port " + targetPort + " in use"));
+                Log.e(TAG, "Port bind failed (attempt " + attempt + "): " + lastError, e);
+                stop();
+                if (attempt == 1) {
+                    try {
+                        Thread.sleep(150);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            } catch (Throwable e) {
+                lastError = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
+                Log.e(TAG, "Failed to start LAN WebSocket server: " + lastError, e);
+                stop();
+                return false;
+            }
+        }
+        return false;
     }
 
     public synchronized void stop() {
@@ -206,9 +238,18 @@ public class LanWebSocketServer {
         }
     }
 
+    public static boolean hasDetectedLocalIp() {
+        return detectLocalIpAddress() != null;
+    }
+
     public static String getLocalIpAddress() {
+        String detected = detectLocalIpAddress();
+        return detected != null ? detected : "192.168.43.1";
+    }
+
+    private static String detectLocalIpAddress() {
         String bestIp = null;
-        int bestScore = -1;
+        int bestScore = 0;
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces != null && interfaces.hasMoreElements()) {
@@ -217,6 +258,9 @@ public class LanWebSocketServer {
                     continue;
                 }
                 String name = nif.getName().toLowerCase(Locale.ROOT);
+                if (isExcludedInterface(name)) {
+                    continue;
+                }
                 Enumeration<InetAddress> addrs = nif.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress addr = addrs.nextElement();
@@ -224,7 +268,7 @@ public class LanWebSocketServer {
                         continue;
                     }
                     String ip = addr.getHostAddress();
-                    if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.")) {
+                    if (ip == null || ip.startsWith("127.") || ip.startsWith("169.254.") || !isPrivateIpv4(ip)) {
                         continue;
                     }
                     int score = scoreInterface(name, ip);
@@ -234,22 +278,55 @@ public class LanWebSocketServer {
                     }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.e(TAG, "Error scanning network interfaces for LAN IP", e);
         }
-        return bestIp != null ? bestIp : "192.168.43.1";
+        return bestIp;
+    }
+
+    private static boolean isExcludedInterface(String name) {
+        return name.startsWith("rmnet")
+            || name.startsWith("ccmni")
+            || name.startsWith("pdp")
+            || name.startsWith("wwan")
+            || name.startsWith("tun")
+            || name.startsWith("ppp")
+            || name.startsWith("dummy");
+    }
+
+    private static boolean isPrivateIpv4(String ip) {
+        if (ip.startsWith("192.168.") || ip.startsWith("10.")) {
+            return true;
+        }
+        if (ip.startsWith("172.")) {
+            String[] parts = ip.split("\\\\.");
+            if (parts.length >= 2) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     private static int scoreInterface(String name, String ip) {
         int score = 1;
         if (name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap")) {
-            score += 50;
+            score += 60;
+        } else if (name.startsWith("p2p")) {
+            score += 45;
         } else if (name.startsWith("wlan")) {
             score += 35;
         } else if (name.startsWith("rndis") || name.startsWith("eth")) {
             score += 20;
         }
-        if (ip.equals("192.168.43.1")) {
+        if (ip.equals("192.168.43.1") || ip.startsWith("192.168.43.")) {
             score += 40;
+        } else if (ip.startsWith("192.168.137.") || ip.startsWith("192.168.49.") || ip.startsWith("172.20.10.")) {
+            score += 35;
         } else if (ip.startsWith("192.168.")) {
             score += 25;
         } else if (ip.startsWith("10.")) {
@@ -378,7 +455,7 @@ public class LanWebSocketServer {
 
             MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
             byte[] hash = sha1.digest((wsKey + WS_GUID).getBytes(StandardCharsets.ISO_8859_1));
-            String accept = Base64.getEncoder().encodeToString(hash);
+            String accept = Base64.encodeToString(hash, Base64.NO_WRAP);
 
             String upgradeResponse = "HTTP/1.1 101 Switching Protocols\\r\\n"
                 + "Upgrade: websocket\\r\\n"
@@ -534,6 +611,7 @@ const mainActCode = `package com.qafzatalabtal.game;
 
 import android.content.pm.ActivityInfo;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -542,7 +620,10 @@ import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private static final String TAG = "QafzatLan";
     private LanWebSocketServer lanServer;
+    private boolean lanBridgeInitialized = false;
+    private volatile String lastBridgeError = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -550,13 +631,29 @@ public class MainActivity extends BridgeActivity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         enableImmersiveMode();
-        if (this.bridge != null && this.bridge.getWebView() != null) {
+        ensureLanBridgeInitialized();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        ensureLanBridgeInitialized();
+    }
+
+    private synchronized void ensureLanBridgeInitialized() {
+        if (lanBridgeInitialized) {
+            return;
+        }
+        if (this.bridge == null || this.bridge.getWebView() == null) {
+            return;
+        }
+        try {
             WebView webView = this.bridge.getWebView();
             WebSettings settings = webView.getSettings();
             settings.setDomStorageEnabled(true);
             settings.setJavaScriptEnabled(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             webView.addJavascriptInterface(new LandscapeBridge(), "AndroidInterface");
 
             lanServer = new LanWebSocketServer(new LanWebSocketServer.Listener() {
@@ -590,6 +687,12 @@ public class MainActivity extends BridgeActivity {
             });
 
             webView.addJavascriptInterface(new LanServerBridge(), "AndroidLanServer");
+            lanBridgeInitialized = true;
+            lastBridgeError = "";
+            Log.i(TAG, "AndroidLanServer bridge initialized.");
+        } catch (Throwable t) {
+            lastBridgeError = t.getClass().getSimpleName() + (t.getMessage() != null ? ": " + t.getMessage() : "");
+            Log.e(TAG, "Failed to initialize AndroidLanServer bridge: " + lastBridgeError, t);
         }
     }
 
@@ -666,7 +769,23 @@ public class MainActivity extends BridgeActivity {
     public class LanServerBridge {
         @JavascriptInterface
         public boolean startServer(int port) {
-            return lanServer != null && lanServer.start(port);
+            try {
+                if (lanServer == null) {
+                    ensureLanBridgeInitialized();
+                }
+                if (lanServer == null) {
+                    lastBridgeError = "LAN server not initialized";
+                    Log.e(TAG, lastBridgeError);
+                    return false;
+                }
+                boolean ok = lanServer.start(port);
+                lastBridgeError = ok ? "" : lanServer.getLastError();
+                return ok;
+            } catch (Throwable t) {
+                lastBridgeError = t.getClass().getSimpleName() + (t.getMessage() != null ? ": " + t.getMessage() : "");
+                Log.e(TAG, "Exception in startServer: " + lastBridgeError, t);
+                return false;
+            }
         }
 
         @JavascriptInterface
@@ -689,6 +808,19 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String getLocalIp() {
             return LanWebSocketServer.getLocalIpAddress();
+        }
+
+        @JavascriptInterface
+        public boolean isIpDetected() {
+            return LanWebSocketServer.hasDetectedLocalIp();
+        }
+
+        @JavascriptInterface
+        public String getLastError() {
+            if (lastBridgeError != null && !lastBridgeError.isEmpty()) {
+                return lastBridgeError;
+            }
+            return lanServer != null ? lanServer.getLastError() : "LAN server not initialized";
         }
 
         @JavascriptInterface
@@ -734,6 +866,28 @@ for (const file of [mainActPath, lanServerPath, netSecPath]) {
   if (!fs.existsSync(file)) {
     throw new Error(`Expected file was not created: ${file}`);
   }
+}
+
+const finalLanServer = fs.readFileSync(lanServerPath, 'utf8');
+if (finalLanServer.includes('java.util.Base64')) {
+  throw new Error('LanWebSocketServer.java must use android.util.Base64 for API 23+ compatibility.');
+}
+if (
+  !finalLanServer.includes('android.util.Base64') ||
+  !finalLanServer.includes('getLastError()') ||
+  !finalLanServer.includes('hasDetectedLocalIp()')
+) {
+  throw new Error('LanWebSocketServer.java verification failed.');
+}
+
+const finalMainAct = fs.readFileSync(mainActPath, 'utf8');
+if (
+  !finalMainAct.includes('ensureLanBridgeInitialized()') ||
+  !finalMainAct.includes('getLastError()') ||
+  !finalMainAct.includes('isIpDetected()') ||
+  !finalMainAct.includes('MIXED_CONTENT_ALWAYS_ALLOW')
+) {
+  throw new Error('MainActivity.java verification failed.');
 }
 
 console.log(

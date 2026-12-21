@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Globe, Wifi, X } from 'lucide-react';
+import { AlertCircle, Globe, Wifi, X } from 'lucide-react';
 import type { MultiplayerMode } from '../game/types.ts';
 
 interface CreateRoomModalProps {
   defaultPlayerName: string;
   mpMode?: MultiplayerMode;
+  nativeLanHostAvailable?: boolean;
   errorMessage?: string | null;
   onCreate: (roomName: string) => void;
   onClose: () => void;
@@ -13,6 +14,7 @@ interface CreateRoomModalProps {
 export function CreateRoomModal({
   defaultPlayerName,
   mpMode = 'online',
+  nativeLanHostAvailable = true,
   errorMessage,
   onCreate,
   onClose,
@@ -75,13 +77,34 @@ export function CreateRoomModal({
 
         {isLan && (
           <p className="mb-4 text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-500/30 rounded-xl px-3 py-2">
-            سيتم تشغيل خادم محلي على هاتفك، وسيظهر عنوان IP ورمز الغرفة في شاشة الانتظار لتشاركه
-            مع أصدقائك المتصلين بشبكة Hotspot.
+            سيتم تشغيل خادم محلي على هاتفك على المنفذ 8787، وسيظهر عنوان IP ورمز الغرفة في شاشة
+            الانتظار لتشاركه مع أصدقائك المتصلين بشبكة Hotspot بدون إنترنت.
           </p>
         )}
 
+        {isLan && !nativeLanHostAvailable && !errorMessage && (
+          <div className="mb-3 flex items-start gap-2 rounded-xl bg-amber-500/15 border border-amber-400/45 px-3 py-2.5 text-xs font-bold text-amber-200 leading-relaxed">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              جسر خادم Android المحلي (AndroidLanServer) غير متوفر حالياً. اضغط «تشغيل الخادم
+              والإنشاء» لإعادة الفحص أو تأكد من تثبيت أحدث نسخة APK على هاتف Android.
+            </span>
+          </div>
+        )}
+
         {errorMessage && (
-          <p className="mb-3 text-sm font-bold text-[#fb7185] text-center">{errorMessage}</p>
+          <div
+            role="alert"
+            className="mb-3 flex items-start gap-2 rounded-xl bg-rose-950/75 border border-rose-400/55 px-3 py-2.5 text-xs font-bold text-rose-100 leading-relaxed"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+            <div className="text-right">
+              <div className="text-rose-200 font-extrabold mb-0.5">
+                {isLan ? 'تعذّر إنشاء الغرفة المحلية' : 'تعذّر إنشاء الغرفة'}
+              </div>
+              <div className="select-text break-words">{errorMessage}</div>
+            </div>
+          </div>
         )}
 
         <div className="flex items-center gap-3">

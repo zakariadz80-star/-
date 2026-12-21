@@ -1,0 +1,15 @@
+{
+  "appId": "com.qafzatalabtal.game",
+  "appName": "قفزة الأبطال",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#0b1633",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

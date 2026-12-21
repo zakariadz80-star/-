@@ -70,6 +70,14 @@ export class MultiplayerClient {
   }
 
   private resolveWsUrl(): string {
+    const win = window as unknown as { __QAFZAT_WS_URL__?: string };
+    if (typeof win.__QAFZAT_WS_URL__ === 'string' && /^wss?:\/\//i.test(win.__QAFZAT_WS_URL__)) {
+      return win.__QAFZAT_WS_URL__;
+    }
+    const envUrl = import.meta.env?.VITE_WS_URL as string | undefined;
+    if (typeof envUrl === 'string' && /^wss?:\/\//i.test(envUrl.trim())) {
+      return envUrl.trim();
+    }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws`;
   }

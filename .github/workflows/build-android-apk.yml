@@ -26,37 +26,56 @@ jobs:
           node-version: '22'
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web app with live WebSocket URL
         run: npm run build
 
-      - name: Install Capacitor & sync Android project
+      - name: Install Capacitor 7 & sync Android project
         run: |
-          npm install --no-save @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+          npm install --no-save --legacy-peer-deps @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Enforce Landscape 16:9 orientation & hardware acceleration
-        run: node scripts/configure-android.mjs
+      - name: Enforce Landscape 16:9 orientation & verify Android files
+        run: |
+          node scripts/configure-android.mjs
+          test -f android/app/src/main/AndroidManifest.xml
+          test -f android/app/src/main/java/com/qafzatalabtal/game/MainActivity.java
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
 
       - name: Build Debug APK with Gradle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify Debug APK exists
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: APK file not found or empty at $APK_PATH"
+            exit 1
+          fi
+          ls -lh "$APK_PATH"
 
       - name: Upload QafzatAlAbtal Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: QafzatAlAbtal-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 30

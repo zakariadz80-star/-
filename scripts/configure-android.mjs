@@ -41,6 +41,8 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -51,7 +53,12 @@ public class MainActivity extends BridgeActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         enableImmersiveMode();
         if (this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().addJavascriptInterface(new LandscapeBridge(), "AndroidInterface");
+            WebView webView = this.bridge.getWebView();
+            WebSettings settings = webView.getSettings();
+            settings.setDomStorageEnabled(true);
+            settings.setJavaScriptEnabled(true);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            webView.addJavascriptInterface(new LandscapeBridge(), "AndroidInterface");
         }
     }
 
@@ -83,4 +90,18 @@ public class MainActivity extends BridgeActivity {
 `;
 
 fs.writeFileSync(mainActPath, javaCode, 'utf8');
-console.log('Configured AndroidManifest.xml and MainActivity.java for 16:9 landscape WebGL.');
+
+// Verify outputs strictly
+const finalXml = fs.readFileSync(manifestPath, 'utf8');
+if (
+  !finalXml.includes('android.permission.INTERNET') ||
+  !finalXml.includes('sensorLandscape') ||
+  !finalXml.includes('hardwareAccelerated')
+) {
+  throw new Error('AndroidManifest.xml verification failed.');
+}
+if (!fs.existsSync(mainActPath)) {
+  throw new Error(`MainActivity.java was not created at ${mainActPath}`);
+}
+
+console.log('Configured & verified AndroidManifest.xml and MainActivity.java for com.qafzatalabtal.game (16:9 landscape, WebGL, audio, storage).');

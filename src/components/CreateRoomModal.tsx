@@ -1,14 +1,24 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Globe, Wifi, X } from 'lucide-react';
+import type { MultiplayerMode } from '../game/types.ts';
 
 interface CreateRoomModalProps {
   defaultPlayerName: string;
+  mpMode?: MultiplayerMode;
+  errorMessage?: string | null;
   onCreate: (roomName: string) => void;
   onClose: () => void;
 }
 
-export function CreateRoomModal({ defaultPlayerName, onCreate, onClose }: CreateRoomModalProps) {
+export function CreateRoomModal({
+  defaultPlayerName,
+  mpMode = 'online',
+  errorMessage,
+  onCreate,
+  onClose,
+}: CreateRoomModalProps) {
   const [roomName, setRoomName] = useState(`بطولة ${defaultPlayerName}`.slice(0, 26));
+  const isLan = mpMode === 'lan';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -17,20 +27,40 @@ export function CreateRoomModal({ defaultPlayerName, onCreate, onClose }: Create
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/82 p-3">
-      <form onSubmit={handleSubmit} className="panel-arena w-full max-w-md rounded-3xl p-4 sm:p-5 text-right max-h-[94%] overflow-y-auto">
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <h2 className="font-display text-2xl font-extrabold text-white">إنشاء غرفة جديدة</h2>
+      <form
+        onSubmit={handleSubmit}
+        className="panel-arena w-full max-w-md rounded-3xl p-4 sm:p-5 text-right max-h-[94%] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between gap-4 mb-3">
+          <div>
+            <h2 className="font-display text-2xl font-extrabold text-white">
+              {isLan ? 'إنشاء غرفة Hotspot محلية' : 'إنشاء غرفة جديدة'}
+            </h2>
+            <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-[#0b1633] border border-slate-700 text-slate-200">
+              {isLan ? (
+                <>
+                  <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>محلي (LAN / Hotspot) · بدون إنترنت · 2–8 لاعبين</span>
+                </>
+              ) : (
+                <>
+                  <Globe className="w-3.5 h-3.5 text-sky-400" />
+                  <span>عبر الإنترنت (Online) · حتى 12 لاعباً</span>
+                </>
+              )}
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="btn-arena flex items-center justify-center w-10 h-10 rounded-full bg-slate-800 text-slate-200 border border-slate-600"
+            className="btn-arena flex items-center justify-center w-10 h-10 rounded-full bg-slate-800 text-slate-200 border border-slate-600 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <label className="block mb-5">
+        <label className="block mb-4">
           <span className="block text-sm font-bold text-slate-200 mb-1.5">اسم الغرفة</span>
           <input
             type="text"
@@ -43,6 +73,17 @@ export function CreateRoomModal({ defaultPlayerName, onCreate, onClose }: Create
           />
         </label>
 
+        {isLan && (
+          <p className="mb-4 text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-500/30 rounded-xl px-3 py-2">
+            سيتم تشغيل خادم محلي على هاتفك، وسيظهر عنوان IP ورمز الغرفة في شاشة الانتظار لتشاركه
+            مع أصدقائك المتصلين بشبكة Hotspot.
+          </p>
+        )}
+
+        {errorMessage && (
+          <p className="mb-3 text-sm font-bold text-[#fb7185] text-center">{errorMessage}</p>
+        )}
+
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -53,9 +94,13 @@ export function CreateRoomModal({ defaultPlayerName, onCreate, onClose }: Create
           </button>
           <button
             type="submit"
-            className="btn-arena flex-1 py-2.5 rounded-xl bg-[#ea580c] text-white font-display font-extrabold text-base border-2 border-[#7c2d12] shadow-[0_4px_0_#7c2d12]"
+            className={`btn-arena flex-1 py-2.5 rounded-xl text-white font-display font-extrabold text-base border-2 ${
+              isLan
+                ? 'bg-[#059669] border-[#022c22] shadow-[0_4px_0_#022c22]'
+                : 'bg-[#ea580c] border-[#7c2d12] shadow-[0_4px_0_#7c2d12]'
+            }`}
           >
-            إنشاء الغرفة
+            {isLan ? 'تشغيل الخادم والإنشاء' : 'إنشاء الغرفة'}
           </button>
         </div>
       </form>

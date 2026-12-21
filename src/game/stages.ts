@@ -6,7 +6,24 @@ export type StageId =
   | 'volcano_fire'
   | 'heroes_tower'
   | 'mirror_team'
-  | 'chain_team';
+  | 'chain_team'
+  | 'balloon_slide'
+  | 'monster_mansion';
+
+export type StageCategory = 'race' | 'survival' | 'puzzle' | 'team';
+
+export interface StageCategoryConfig {
+  id: 'all' | StageCategory;
+  nameAr: string;
+}
+
+export const STAGE_CATEGORIES: StageCategoryConfig[] = [
+  { id: 'all', nameAr: 'الكل' },
+  { id: 'race', nameAr: 'سباق' },
+  { id: 'survival', nameAr: 'بقاء' },
+  { id: 'puzzle', nameAr: 'ألغاز' },
+  { id: 'team', nameAr: 'جماعية' },
+];
 
 export type DifficultyId = 'easy' | 'medium' | 'hard';
 
@@ -33,8 +50,10 @@ export interface ChallengeModeConfig {
 export interface StageDefinition {
   id: StageId;
   order: number;
+  category: StageCategory;
   nameAr: string;
   shortDescAr: string;
+  howToPlayAr: string;
   accentColor: string;
   secondaryColor: string;
   skyTop: string;
@@ -52,14 +71,15 @@ export interface StageDefinition {
   startY: number;
   finishY: number;
   parTimeSec: number;
+  alwaysTimed?: boolean;
   boundsX: number;
   boundsZMin: number;
   boundsZMax: number;
   boundsYMin: number;
   boundsYMax: number;
   fallRespawnY: number;
-  weather: 'none' | 'snow' | 'embers';
-  teamMode?: 'mirror' | 'chain';
+  weather: 'none' | 'snow' | 'embers' | 'spray';
+  teamMode?: 'mirror' | 'chain' | 'balloon';
   minPlayers?: number;
   maxPlayers?: number;
   allowedPlayerCounts?: number[];
@@ -124,8 +144,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'hammers_hell',
     order: 1,
+    category: 'race',
     nameAr: 'جحيم المطارق',
     shortDescAr: 'مطارق ضخمة، منصات متحركة، حواجز دوارة ومناطق تسريع',
+    howToPlayAr: 'توقّت قفزاتك بين المطارق المتأرجحة واستخدم مناطق التسريع للوصول قبل منافسيك.',
     accentColor: '#ea580c',
     secondaryColor: '#1e40af',
     skyTop: '#0a1430',
@@ -154,8 +176,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'falling_path',
     order: 2,
+    category: 'survival',
     nameAr: 'طريق السقوط',
     shortDescAr: 'بلاطات تختفي بعد لمسها، جسور تنهار وقفزات طويلة',
+    howToPlayAr: 'ابقَ متحركاً ولا تقف على بلاطة واحدة أكثر من لحظة، واستخدم القفز المزدوج لعبور الفجوات.',
     accentColor: '#f59e0b',
     secondaryColor: '#5b21b6',
     skyTop: '#161036',
@@ -184,8 +208,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'crazy_vortex',
     order: 3,
+    category: 'survival',
     nameAr: 'الدوامة المجنونة',
     shortDescAr: 'أرضيات دوارة، مراوح دفع، أعمدة بسرعة متغيرة ومسارات بديلة',
+    howToPlayAr: 'قاوم تيارات الرياح الجانبية فوق الأقراص الدوارة واختر المسار الأسرع والأكثر أماناً.',
     accentColor: '#059669',
     secondaryColor: '#4c1d95',
     skyTop: '#081b33',
@@ -214,8 +240,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'ice_race',
     order: 4,
+    category: 'race',
     nameAr: 'سباق الثلج',
     shortDescAr: 'أرضيات جليدية زلقة، كرات ثلج متدحرجة وعواصف ثلجية',
+    howToPlayAr: 'سيطر على انزلاقك عند المنعطفات وتفادَ كرات الثلج المتدحرجة أثناء العاصفة.',
     accentColor: '#0ea5e9',
     secondaryColor: '#1e3a8a',
     skyTop: '#0c2345',
@@ -244,8 +272,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'volcano_fire',
     order: 5,
+    category: 'survival',
     nameAr: 'البركان الناري',
     shortDescAr: 'منصات فوق الحمم، صخور نارية متساقطة وأعمدة نار',
+    howToPlayAr: 'راقب حلقات التحذير قبل سقوط النيازك واعبر الجسور بين فورات الحمم.',
     accentColor: '#dc2626',
     secondaryColor: '#ea580c',
     skyTop: '#1f0b10',
@@ -274,8 +304,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'heroes_tower',
     order: 6,
+    category: 'race',
     nameAr: 'برج الأبطال',
     shortDescAr: 'تسلق عمودي، مصاعد متحركة ومطارق جانبية حتى القمة',
+    howToPlayAr: 'اصعد المصاعد والمنصات اللولبية حول البرج حتى تصل إلى منصة التاج الذهبية.',
     accentColor: '#e6a817',
     secondaryColor: '#1e40af',
     skyTop: '#0d1533',
@@ -304,8 +336,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'mirror_team',
     order: 7,
+    category: 'team',
     nameAr: 'تحدي المرآة',
     shortDescAr: 'فريقان × لاعبين يحملان مرآة عملاقة متوازنة نحو النهاية',
+    howToPlayAr: 'تزامن مع شريكك للحفاظ على ميلان المرآة مستقراً حتى خط النهاية قبل الفريق المنافس.',
     accentColor: '#0284c7',
     secondaryColor: '#d92652',
     skyTop: '#071739',
@@ -339,8 +373,10 @@ export const STAGES: StageDefinition[] = [
   {
     id: 'chain_team',
     order: 8,
+    category: 'team',
     nameAr: 'تحدي السلسلة الحديدية',
     shortDescAr: '4 إلى 6 لاعبين مقيدين بسلسلة واحدة فوق الحمم والجسور المنهارة',
+    howToPlayAr: 'نسّق القفزات مع فريقك! عند سقوط زميلك يمكنك سحبه وإنقاذه بالسلسلة.',
     accentColor: '#b45309',
     secondaryColor: '#dc2626',
     skyTop: '#1a0c10',
@@ -370,6 +406,76 @@ export const STAGES: StageDefinition[] = [
     maxPlayers: 6,
     allowedPlayerCounts: [4, 5, 6],
     teamCount: 1,
+  },
+  {
+    id: 'balloon_slide',
+    order: 9,
+    category: 'team',
+    nameAr: 'سباق البالون المجنون',
+    shortDescAr: '4 أبطال يتمسكون ببالون عملاق فوق زحلقة ماء محاطة بالأشواك',
+    howToPlayAr: 'اضغط قفز أو اندفاع لإطلاق دفعات هواء كرتونية مضحكة تدفع البالون وتوجّهه بعيداً عن الأشواك!',
+    accentColor: '#06b6d4',
+    secondaryColor: '#fb7185',
+    skyTop: '#0369a1',
+    fogColor: '#38bdf8',
+    fogNear: 62,
+    fogFar: 210,
+    hemiSky: 0xe0f2fe,
+    hemiGround: 0x0284c7,
+    keyColor: 0xfff7ed,
+    keyIntensity: 2.0,
+    rimColor: 0xfb7185,
+    finishType: 'z',
+    startZ: 2,
+    finishZ: -116,
+    startY: 0,
+    finishY: -8.0,
+    parTimeSec: 45,
+    boundsX: 15,
+    boundsZMin: -128,
+    boundsZMax: 12,
+    boundsYMin: -20,
+    boundsYMax: 20,
+    fallRespawnY: -18,
+    weather: 'spray',
+    teamMode: 'balloon',
+    minPlayers: 4,
+    maxPlayers: 4,
+    allowedPlayerCounts: [4],
+    teamCount: 1,
+  },
+  {
+    id: 'monster_mansion',
+    order: 10,
+    category: 'puzzle',
+    nameAr: 'الهروب من قصر الوحوش',
+    shortDescAr: 'قصر غامض مليء بالوحوش المتجولة والأبواب الخادعة والمفاتيح الذهبية',
+    howToPlayAr: 'اختبئ خلف الخزائن والكراسي لتتفادى ضوء الوحوش، واجمع 3 مفاتيح لفتح بوابة الهروب قبل انتهاء الوقت!',
+    accentColor: '#7c3aed',
+    secondaryColor: '#10b981',
+    skyTop: '#09091f',
+    fogColor: '#1e1640',
+    fogNear: 28,
+    fogFar: 92,
+    hemiSky: 0x818cf8,
+    hemiGround: 0x1e1b4b,
+    keyColor: 0xfcd34d,
+    keyIntensity: 1.15,
+    rimColor: 0x34d399,
+    finishType: 'z',
+    startZ: 4,
+    finishZ: -92,
+    startY: 0,
+    finishY: 0,
+    parTimeSec: 120,
+    alwaysTimed: true,
+    boundsX: 20,
+    boundsZMin: -102,
+    boundsZMax: 12,
+    boundsYMin: -10,
+    boundsYMax: 16,
+    fallRespawnY: -6.0,
+    weather: 'none',
   },
 ];
 

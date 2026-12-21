@@ -21,9 +21,15 @@ import {
   AlertTriangle,
   Zap,
   Snowflake,
+  KeyRound,
+  EyeOff,
+  Eye,
+  Wind,
 } from 'lucide-react';
 import { QafzatGameEngine } from './game/engine.ts';
 import { MultiplayerClient } from './game/network.ts';
+import { LanHostController, isNativeLanHostAvailable } from './game/lanBridge.ts';
+import { LAN_DEFAULT_PORT } from './game/lanServerCore.ts';
 import { enforceLandscapeOrientation, isViewportPortrait } from './game/orientation.ts';
 import {
   getChallengeModeConfig,
@@ -45,6 +51,7 @@ import {
   type GameScreen,
   type GameSettings,
   type HudSnapshot,
+  type MultiplayerMode,
   type QualityPreset,
   type RoomRankingEntry,
   type RoomSnapshot,
@@ -56,6 +63,7 @@ import { CharacterModal } from './components/CharacterModal.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { JoinRoomModal } from './components/JoinRoomModal.tsx';
 import { CreateRoomModal } from './components/CreateRoomModal.tsx';
+import { MultiplayerMenuModal } from './components/MultiplayerMenuModal.tsx';
 import { StageSelectModal } from './components/StageSelectModal.tsx';
 import { LobbyPanel } from './components/LobbyPanel.tsx';
 import { RotateGuide } from './components/RotateGuide.tsx';
@@ -156,6 +164,7 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<QafzatGameEngine | null>(null);
   const netRef = useRef<MultiplayerClient | null>(null);
+  const lanHostRef = useRef<LanHostController | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
 
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
@@ -163,8 +172,10 @@ export default function App() {
     loadBestTimesMap()
   );
   const [screen, setScreen] = useState<GameScreen>('menu');
+  const [mpMode, setMpMode] = useState<MultiplayerMode>('online');
+  const [nativeLanAvailable] = useState(() => isNativeLanHostAvailable());
   const [activeModal, setActiveModal] = useState<
-    'stages' | 'characters' | 'settings' | 'create' | 'join' | null
+    'multiplayer' | 'stages' | 'characters' | 'settings' | 'create' | 'join' | null
   >(null);
   const [inviteCode, setInviteCode] = useState('');
   const [webglLost, setWebglLost] = useState(false);
@@ -216,6 +227,13 @@ export default function App() {
     if (countdownTimerRef.current !== null) {
       window.clearInterval(countdownTimerRef.current);
       countdownTimerRef.current = null;
+    }
+  };
+
+  const stopLanHost = () => {
+    if (lanHostRef.current) {
+      lanHostRef.current.stop();
+      lanHostRef.current = null;
     }
   };
 
@@ -323,6 +341,10 @@ export default function App() {
         setJoinError(messageAr);
       },
       onRoomLeft: () => {
+        stopLanHost();
+        if (netRef.current?.getMode() === 'lan') {
+          netRef.current.setOnlineMode();
+        }
         setRoom(null);
         setRankings([]);
         setTeamResults([]);
@@ -347,6 +369,12 @@ export default function App() {
       },
       onMirrorState: (mirrorStates) => {
         engineRef.current?.setMirrorStates(mirrorStates);
+      },
+      onBalloonPuff: (_playerId, dirX, dirZ, power) => {
+        engineRef.current?.applyRemoteBalloonPuff(dirX, dirZ, power);
+      },
+      onMansionKey: (_playerId, _keyId, collectedKeys) => {
+        engineRef.current?.applyRemoteMansionKeys(collectedKeys);
       },
       onCountdown: (stageId, difficulty, mode, countdownEndsAt, raceStartedAt) => {
         setFailedReason(null);
@@ -420,6 +448,12 @@ export default function App() {
       onWebGLContextLost: () => {
         setWebglLost(true);
       },
+      onBalloonPuff: (dirX, dirZ, power) => {
+        netRef.current?.sendBalloonPuff(dirX, dirZ, power);
+      },
+      onMansionKey: (keyId) => {
+        netRef.current?.sendMansionKey(keyId);
+      },
     });
     engine.audio.setMuted(settings.muted);
     engine.audio.setMusicMuted(settings.musicMuted);
@@ -434,6 +468,7 @@ export default function App() {
 
     return () => {
       clearCountdownTimer();
+      stopLanHost();
       net.dispose();
       engine.dispose();
       engineRef.current = null;
@@ -505,10 +540,10 @@ export default function App() {
     const sId = overrideStageId ?? settingsRef.current.selectedStageId;
     const diff = overrideDifficulty ?? settingsRef.current.selectedDifficulty;
     const md = overrideMode ?? settingsRef.current.selectedMode;
-    // Team challenges REQUIRE real multiplayer friends — open Create Room directly!
+    // Team challenges REQUIRE real multiplayer friends — open Multiplayer mode selector!
     if (getStageDef(sId).teamMode) {
       setJoinError(null);
-      setActiveModal('create');
+      setActiveModal('multiplayer');
       return;
     }
     if (overrideStageId || overrideDifficulty || overrideMode) {
@@ -518,6 +553,7 @@ export default function App() {
       netRef.current?.leaveRoom();
       setRoom(null);
     }
+    stopLanHost();
     setFailedReason(null);
     setTeamResults([]);
     engineRef.current?.setMultiplayerMode(false);
@@ -596,6 +632,10 @@ export default function App() {
       netRef.current?.leaveRoom();
       setRoom(null);
     }
+    stopLanHost();
+    if (netRef.current?.getMode() === 'lan') {
+      netRef.current.setOnlineMode();
+    }
     setRankings([]);
     setTeamResults([]);
     engineRef.current?.setMultiplayerMode(false);
@@ -614,6 +654,31 @@ export default function App() {
   const handleCreateRoom = (roomName: string) => {
     engineRef.current?.audio.click();
     setJoinError(null);
+    if (mpMode === 'lan') {
+      stopLanHost();
+      const host = new LanHostController(LAN_DEFAULT_PORT);
+      const started = host.start();
+      if (!started.ok) {
+        host.stop();
+        setJoinError(started.errorAr ?? 'تعذّر تشغيل خادم Hotspot المحلي.');
+        return;
+      }
+      lanHostRef.current = host;
+      netRef.current?.attachLanHost(host);
+      netRef.current?.createRoom(
+        roomName,
+        settings.playerName,
+        settings.appearance,
+        settings.selectedStageId,
+        settings.selectedDifficulty,
+        settings.selectedMode,
+        sanitizeTargetPlayerCount(settings.selectedStageId, settings.selectedTargetPlayers)
+      );
+      return;
+    }
+
+    stopLanHost();
+    netRef.current?.setOnlineMode();
     netRef.current?.createRoom(
       roomName,
       settings.playerName,
@@ -625,9 +690,16 @@ export default function App() {
     );
   };
 
-  const handleJoinRoom = (code: string) => {
+  const handleJoinRoom = (code: string, hostWsUrl?: string) => {
     engineRef.current?.audio.click();
     setJoinError(null);
+    stopLanHost();
+    if (mpMode === 'lan' && hostWsUrl) {
+      netRef.current?.setLanClientMode(hostWsUrl);
+      netRef.current?.joinRoom(code, settings.playerName, settings.appearance);
+      return;
+    }
+    netRef.current?.setOnlineMode();
     netRef.current?.joinRoom(code, settings.playerName, settings.appearance);
   };
 
@@ -638,18 +710,28 @@ export default function App() {
 
   const handleShareInvite = async (): Promise<boolean> => {
     if (!room) return false;
-    const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
-    const text = `انضم إليّ في سباق قفزة الأبطال! رمز الغرفة: ${room.code}`;
+    const isLanRoom = Boolean(room.isLan);
+    const lanAddr = `${room.lanHostIp || '192.168.43.1'}:${room.lanPort || LAN_DEFAULT_PORT}`;
+    const url = isLanRoom
+      ? ''
+      : `${window.location.origin}${window.location.pathname}?room=${room.code}`;
+    const text = isLanRoom
+      ? `انضم إليّ محلياً بدون إنترنت (Hotspot) في قفزة الأبطال!\nعنوان IP: ${lanAddr}\nرمز الغرفة: ${room.code}`
+      : `انضم إليّ في سباق قفزة الأبطال! رمز الغرفة: ${room.code}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'قفزة الأبطال – Qafzat AlAbtal', text, url });
+        await navigator.share(
+          isLanRoom
+            ? { title: 'قفزة الأبطال – Hotspot LAN', text }
+            : { title: 'قفزة الأبطال – Qafzat AlAbtal', text, url }
+        );
         return true;
       }
     } catch {
       // Fall back to clipboard
     }
     try {
-      await navigator.clipboard.writeText(`${text}\n${url}`);
+      await navigator.clipboard.writeText(isLanRoom ? text : `${text}\n${url}`);
       return true;
     } catch {
       return false;
@@ -668,7 +750,8 @@ export default function App() {
   const activeBestKey = `${activeStageId}_${activeDifficulty}`;
   const activeBestTimeMs = bestTimesMap[activeBestKey] ?? null;
   const effectiveFailedReason = failedReason ?? hud.failedReason;
-  const isTimeLow = activeMode === 'time_trial' && hud.timeRemainingMs !== null && hud.timeRemainingMs < 15000;
+  const isTimedStage = activeMode === 'time_trial' || Boolean(activeStageDef.alwaysTimed);
+  const isTimeLow = isTimedStage && hud.timeRemainingMs !== null && hud.timeRemainingMs < 15000;
 
   return (
     <div className="w-full h-full flex items-center justify-center bg-[#060b1d]">
@@ -744,12 +827,13 @@ export default function App() {
                   onClick={() => {
                     requestLandscapeLock();
                     engineRef.current?.audio.click();
-                    setActiveModal('create');
+                    setJoinError(null);
+                    setActiveModal('multiplayer');
                   }}
                   className="btn-arena flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-[#ea580c] text-white font-display font-extrabold text-sm sm:text-base border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633] whitespace-nowrap"
                 >
                   <Users className="w-4 h-4" strokeWidth={2.6} />
-                  <span>إنشاء غرفة</span>
+                  <span>لعب جماعي</span>
                 </button>
 
                 <button
@@ -757,13 +841,14 @@ export default function App() {
                   onClick={() => {
                     requestLandscapeLock();
                     engineRef.current?.audio.click();
+                    setMpMode('online');
                     setJoinError(null);
                     setActiveModal('join');
                   }}
                   className="btn-arena flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-[#059669] text-white font-display font-extrabold text-sm sm:text-base border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633] whitespace-nowrap"
                 >
                   <LogIn className="w-4 h-4" strokeWidth={2.6} />
-                  <span>انضم لغرفة</span>
+                  <span>انضم برمز</span>
                 </button>
               </div>
 
@@ -866,15 +951,15 @@ export default function App() {
                 className={`hud-arena rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 ${
                   isTimeLow
                     ? 'text-rose-400 border-rose-500/60'
-                    : activeMode === 'time_trial'
+                    : isTimedStage
                     ? 'text-amber-300'
                     : 'text-white'
                 }`}
               >
-                {activeMode === 'time_trial' && <Clock className="w-3.5 h-3.5 shrink-0" />}
+                {isTimedStage && <Clock className="w-3.5 h-3.5 shrink-0" />}
                 <span className="font-display font-extrabold text-sm sm:text-base tabular-nums">
                   {formatTime(
-                    activeMode === 'time_trial' && hud.timeRemainingMs !== null
+                    isTimedStage && hud.timeRemainingMs !== null
                       ? hud.timeRemainingMs
                       : hud.elapsedMs
                   )}
@@ -977,7 +1062,9 @@ export default function App() {
           {(hud.boosted ||
             hud.onIce ||
             activeStageDef.teamMode === 'mirror' ||
-            activeStageDef.teamMode === 'chain') && (
+            activeStageDef.teamMode === 'chain' ||
+            activeStageId === 'balloon_slide' ||
+            activeStageId === 'monster_mansion') && (
             <div className="flex justify-center mt-1.5 gap-2 px-4 flex-wrap">
               {hud.boosted && (
                 <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-amber-300 flex items-center gap-1 border border-amber-400/50">
@@ -985,11 +1072,45 @@ export default function App() {
                   <span>سرعة فائقة</span>
                 </div>
               )}
-              {hud.onIce && (
+              {hud.onIce && activeStageId !== 'balloon_slide' && (
                 <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-sky-300 flex items-center gap-1 border border-sky-400/50">
                   <Snowflake className="w-3 h-3" />
                   <span>جليد زلق</span>
                 </div>
+              )}
+              {activeStageId === 'balloon_slide' && (
+                <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-cyan-200 flex items-center gap-1.5 border border-cyan-400/50 tabular-nums">
+                  <Wind className="w-3 h-3" />
+                  <span>دفعات الهواء: {hud.balloonPuffs ?? 0}</span>
+                </div>
+              )}
+              {activeStageId === 'monster_mansion' && (
+                <>
+                  <div
+                    className={`hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border tabular-nums ${
+                      (hud.mansionKeys ?? 0) >= (hud.mansionKeysTotal ?? 3)
+                        ? 'text-emerald-300 border-emerald-400/60'
+                        : 'text-amber-200 border-amber-400/50'
+                    }`}
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>
+                      المفاتيح: {hud.mansionKeys ?? 0}/{hud.mansionKeysTotal ?? 3}
+                    </span>
+                  </div>
+                  {hud.mansionHidden && (
+                    <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-emerald-300 flex items-center gap-1 border border-emerald-400/60">
+                      <EyeOff className="w-3 h-3" />
+                      <span>مختبئ!</span>
+                    </div>
+                  )}
+                  {hud.monsterAlert && !hud.mansionHidden && (
+                    <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-rose-300 flex items-center gap-1 border border-rose-500/70">
+                      <Eye className="w-3 h-3" />
+                      <span>احذر! الوحش رآك</span>
+                    </div>
+                  )}
+                </>
               )}
               {activeStageDef.teamMode === 'mirror' && (
                 <div
@@ -1258,9 +1379,31 @@ export default function App() {
         />
       )}
 
+      {activeModal === 'multiplayer' && (
+        <MultiplayerMenuModal
+          initialMode={mpMode}
+          nativeLanHostAvailable={nativeLanAvailable}
+          onCreateRoom={(mode) => {
+            engineRef.current?.audio.click();
+            setMpMode(mode);
+            setJoinError(null);
+            setActiveModal('create');
+          }}
+          onJoinRoom={(mode) => {
+            engineRef.current?.audio.click();
+            setMpMode(mode);
+            setJoinError(null);
+            setActiveModal('join');
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
       {activeModal === 'create' && (
         <CreateRoomModal
           defaultPlayerName={settings.playerName}
+          mpMode={mpMode}
+          errorMessage={joinError}
           onCreate={handleCreateRoom}
           onClose={() => setActiveModal(null)}
         />
@@ -1268,6 +1411,7 @@ export default function App() {
 
       {activeModal === 'join' && (
         <JoinRoomModal
+          mpMode={mpMode}
           initialCode={inviteCode}
           errorMessage={joinError}
           onJoin={handleJoinRoom}

@@ -137,6 +137,21 @@ const STAGE_THEMES: Record<string, SceneryTheme> = {
     grandstandColor: 0x201211,
     spireCount: 24,
   },
+  balloon_slide: {
+    // Sunny Tropical Waterpark Resort
+    mountainColor: 0x0ea5e9,
+    mountainEmissive: 0x0369a1,
+    pylonColor: 0x0284c7,
+    pylonTrimColor: 0xfde047,
+    lanternColor: 0xfb7185,
+    bannerA: 0xfb7185,
+    bannerB: 0xfde047,
+    hasGears: false,
+    gearColor: 0x38bdf8,
+    ringColor: 0x7dd3fc,
+    grandstandColor: 0x0369a1,
+    spireCount: 16,
+  },
 };
 
 function makeGearGroup(
@@ -186,6 +201,8 @@ export function buildThemedWorldScenery(
   trackMat: <T extends THREE.Material>(m: T) => T,
   animCallbacks: ((time: number, dt: number) => void)[]
 ): void {
+  // Monster Mansion is a self-contained indoor architectural space
+  if (def.id === 'monster_mansion') return;
   const theme = STAGE_THEMES[def.id] ?? STAGE_THEMES.hammers_hell;
   const dummy = new THREE.Object3D();
 

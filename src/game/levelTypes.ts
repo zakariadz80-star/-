@@ -182,6 +182,56 @@ export interface HazardHit {
   lift: number;
 }
 
+export interface SlideSpikeBand {
+  x: number;
+  y: number;
+  z: number;
+  halfWidth: number;
+}
+
+export interface MansionKeyItem {
+  id: string;
+  mesh: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  collected: boolean;
+}
+
+export interface MansionHidingZone {
+  x: number;
+  z: number;
+  radius: number;
+  labelAr: string;
+}
+
+export interface MansionMonster {
+  mesh: THREE.Group;
+  coneMesh: THREE.Mesh;
+  coneMat: THREE.MeshBasicMaterial;
+  waypoints: [number, number][];
+  speed: number;
+  sightDist: number;
+  sightCos: number;
+  x: number;
+  z: number;
+  yaw: number;
+  alert: boolean;
+}
+
+export interface MansionDoor {
+  id: string;
+  x: number;
+  z: number;
+  width: number;
+  isTrap: boolean;
+  isExit?: boolean;
+  opened?: boolean;
+  doorGroup?: THREE.Group;
+  glowMat?: THREE.MeshBasicMaterial;
+  lockOrbs?: THREE.MeshBasicMaterial[];
+}
+
 export interface StageLevel {
   def: StageDefinition;
   group: THREE.Group;
@@ -200,6 +250,17 @@ export interface StageLevel {
   finishRadius?: number;
   startZ: number;
   startY: number;
+  // Balloon Slide hooks
+  balloonMesh?: THREE.Group;
+  slideCenterAt?: (z: number) => { x: number; y: number; halfWidth: number };
+  slideSpikes?: SlideSpikeBand[];
+  // Monster Mansion hooks
+  mansionKeys?: MansionKeyItem[];
+  mansionHidingZones?: MansionHidingZone[];
+  mansionMonsters?: MansionMonster[];
+  mansionDoors?: MansionDoor[];
+  collectMansionKeyById?: (keyId: string) => boolean;
+  unlockMansionExit?: () => void;
   update: (time: number, dt: number) => void;
   queryGround: (px: number, py: number, pz: number, radius: number) => GroundHit | null;
   notifyPlatformStep: (plat: PlatformSurface) => void;

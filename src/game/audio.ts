@@ -202,6 +202,102 @@ export class SoundFX {
     this.tone(290, 520, 0.14, 'sine', 0.08, 0.15);
   }
 
+  /** Comedic cartoon air-puff / toot propulsion SFX for Crazy Balloon Slide */
+  public airPuff(pitchScale = 1): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    // Wobbly cartoon raspberry / toot buzz
+    osc.type = 'sawtooth';
+    const base = (118 + Math.random() * 28) * pitchScale;
+    osc.frequency.setValueAtTime(base * 1.15, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(48, base * 0.58), now + 0.24);
+
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(24 + Math.random() * 12, now);
+    lfoGain.gain.setValueAtTime(26, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(620, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.26);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    lfo.start(now);
+    osc.start(now);
+    lfo.stop(now + 0.29);
+    osc.stop(now + 0.29);
+
+    // Puffy air whoosh tail
+    this.noiseBurst(0.18, 1200, 0.09);
+  }
+
+  public waterSplash(): void {
+    this.noiseBurst(0.22, 1650, 0.11);
+    this.tone(360, 180, 0.14, 'sine', 0.06, 0);
+  }
+
+  public monsterGrowl(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(108, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.48);
+    osc2.frequency.setValueAtTime(154, now);
+    osc2.frequency.exponentialRampToValueAtTime(68, now + 0.48);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.54);
+    osc2.stop(now + 0.54);
+    this.noiseBurst(0.28, 340, 0.1);
+  }
+
+  public trapDoor(): void {
+    this.tone(310, 140, 0.24, 'sawtooth', 0.13, 0);
+    this.noiseBurst(0.24, 520, 0.14);
+    this.tone(180, 95, 0.22, 'square', 0.08, 0.1);
+  }
+
+  public keyPickup(): void {
+    this.tone(659.25, 880, 0.12, 'triangle', 0.15, 0);
+    this.tone(987.77, 1318.5, 0.22, 'sine', 0.14, 0.07);
+    this.tone(1318.5, 1760, 0.24, 'triangle', 0.1, 0.14);
+  }
+
+  public doorUnlock(): void {
+    this.tone(440, 554.37, 0.16, 'triangle', 0.14, 0);
+    this.tone(554.37, 659.25, 0.16, 'triangle', 0.14, 0.09);
+    this.tone(659.25, 880, 0.34, 'sine', 0.16, 0.18);
+  }
+
   private musicTimer: number | null = null;
   private musicMuted = false;
   private musicDesired = false;
@@ -244,6 +340,8 @@ export class SoundFX {
       heroes_tower: { tempo: 250, notes: [261.6, 329.6, 392.0, 493.9, 523.3, 493.9, 392.0, 329.6], wave: 'triangle' },
       mirror_team: { tempo: 245, notes: [349.2, 440.0, 523.3, 659.3, 523.3, 440.0, 392.0, 329.6], wave: 'sine' },
       chain_team: { tempo: 220, notes: [220.0, 261.6, 329.6, 293.7, 220.0, 246.9, 293.7, 196.0], wave: 'triangle' },
+      balloon_slide: { tempo: 185, notes: [392.0, 493.9, 587.3, 784.0, 659.3, 587.3, 493.9, 523.3], wave: 'triangle' },
+      monster_mansion: { tempo: 340, notes: [196.0, 233.1, 261.6, 246.9, 196.0, 185.0, 220.0, 174.6], wave: 'sine' },
     };
     const theme = themes[stageId] ?? themes.hammers_hell;
 

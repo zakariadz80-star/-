@@ -8,7 +8,7 @@
   },
   "android": {
     "backgroundColor": "#0b1633",
-    "allowMixedContent": false,
+    "allowMixedContent": true,
     "captureInput": true,
     "webContentsDebuggingEnabled": true
   }

@@ -184,6 +184,8 @@ export interface RoomRankingEntry {
   teamId?: TeamId | null;
 }
 
+export type MultiplayerMode = 'online' | 'lan';
+
 export interface RoomSnapshot {
   code: string;
   name: string;
@@ -201,6 +203,9 @@ export interface RoomSnapshot {
   raceStartedAt: number | null;
   countdownEndsAt: number | null;
   serverTimeMs: number;
+  isLan?: boolean;
+  lanHostIp?: string;
+  lanPort?: number;
 }
 
 export interface HudSnapshot {
@@ -228,6 +233,11 @@ export interface HudSnapshot {
   chainTensionRatio?: number | null;
   teamFinishedCount?: number | null;
   teamTotalCount?: number | null;
+  balloonPuffs?: number | null;
+  mansionKeys?: number | null;
+  mansionKeysTotal?: number | null;
+  mansionHidden?: boolean;
+  monsterAlert?: boolean;
 }
 
 export interface GameSettings {
@@ -292,7 +302,9 @@ export type ClientMessage =
       anim: PlayerAnimState;
       progress: number;
     }
-  | { type: 'player:finish'; finishTimeMs: number };
+  | { type: 'player:finish'; finishTimeMs: number }
+  | { type: 'balloon:puff'; dirX: number; dirZ: number; power: number }
+  | { type: 'mansion:key'; keyId: string };
 
 // Server -> Client WebSocket Messages
 export type ServerMessage =
@@ -307,6 +319,19 @@ export type ServerMessage =
   | {
       type: 'room:mirror_state';
       mirrorStates: Record<TeamId, MirrorTeamState>;
+    }
+  | {
+      type: 'room:balloon_puff';
+      playerId: string;
+      dirX: number;
+      dirZ: number;
+      power: number;
+    }
+  | {
+      type: 'room:mansion_key';
+      playerId: string;
+      keyId: string;
+      collectedKeys: string[];
     }
   | {
       type: 'room:countdown';

@@ -50,6 +50,8 @@ jobs:
           node scripts/configure-android.mjs
           test -f android/app/src/main/AndroidManifest.xml
           test -f android/app/src/main/java/com/qafzatalabtal/game/MainActivity.java
+          test -f android/app/src/main/java/com/qafzatalabtal/game/LanWebSocketServer.java
+          test -f android/app/src/main/res/xml/network_security_config.xml
 
       - name: Accept Android SDK licenses
         run: |

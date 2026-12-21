@@ -3,6 +3,7 @@ import type {
   ClientMessage,
   ConnectionState,
   MirrorTeamState,
+  MultiplayerMode,
   PlayerAnimState,
   RoomRankingEntry,
   RoomSnapshot,
@@ -10,10 +11,13 @@ import type {
   TeamId,
   TeamResultEntry,
 } from './types.ts';
-
-const TOKEN_STORAGE_KEY = 'qafzat_alabtal_ws_token';
-
 import type { ChallengeMode, DifficultyId, StageId } from './stages.ts';
+import type { LanHostController } from './lanBridge.ts';
+
+const ONLINE_TOKEN_STORAGE_KEY = 'qafzat_alabtal_ws_token';
+const LAN_TOKEN_STORAGE_KEY = 'qafzat_alabtal_lan_token';
+
+type TransportKind = 'online' | 'lan_client' | 'lan_host';
 
 export interface NetworkCallbacks {
   onWelcome?: (playerId: string) => void;
@@ -24,6 +28,8 @@ export interface NetworkCallbacks {
   onPlayerUpdated?: (playerId: string, state: ServerMessage & { type: 'player:updated' }) => void;
   onPlayerLeft?: (playerId: string) => void;
   onMirrorState?: (mirrorStates: Record<TeamId, MirrorTeamState>) => void;
+  onBalloonPuff?: (playerId: string, dirX: number, dirZ: number, power: number) => void;
+  onMansionKey?: (playerId: string, keyId: string, collectedKeys: string[]) => void;
   onCountdown?: (
     stageId: StageId,
     difficulty: DifficultyId,
@@ -39,11 +45,16 @@ export interface NetworkCallbacks {
 
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
+  private localHostHandle: { send: (json: string) => void; close: () => void } | null = null;
+  private transportKind: TransportKind = 'online';
+  private customLanWsUrl: string | null = null;
   private callbacks: NetworkCallbacks;
   private playerId: string | null = null;
-  private reconnectToken: string | null = null;
+  private onlineToken: string | null = null;
+  private lanToken: string | null = null;
   private pendingMessages: ClientMessage[] = [];
   private disposed = false;
+  private manualDisconnect = false;
   private hasConnectedOnce = false;
   private reconnectTimer: number | null = null;
   private serverClockOffsetMs = 0;
@@ -51,10 +62,20 @@ export class MultiplayerClient {
   constructor(callbacks: NetworkCallbacks) {
     this.callbacks = callbacks;
     try {
-      this.reconnectToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+      this.onlineToken = sessionStorage.getItem(ONLINE_TOKEN_STORAGE_KEY);
+      this.lanToken = sessionStorage.getItem(LAN_TOKEN_STORAGE_KEY);
     } catch {
-      this.reconnectToken = null;
+      this.onlineToken = null;
+      this.lanToken = null;
     }
+  }
+
+  public getMode(): MultiplayerMode {
+    return this.transportKind === 'online' ? 'online' : 'lan';
+  }
+
+  public isLanHost(): boolean {
+    return this.transportKind === 'lan_host';
   }
 
   public getPlayerId(): string | null {
@@ -66,10 +87,145 @@ export class MultiplayerClient {
   }
 
   public isConnected(): boolean {
+    if (this.transportKind === 'lan_host') {
+      return this.localHostHandle !== null;
+    }
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
+  private getActiveToken(): string | null {
+    return this.transportKind === 'online' ? this.onlineToken : this.lanToken;
+  }
+
+  private setActiveToken(token: string): void {
+    if (this.transportKind === 'online') {
+      this.onlineToken = token;
+      try {
+        sessionStorage.setItem(ONLINE_TOKEN_STORAGE_KEY, token);
+      } catch {
+        // ignore
+      }
+    } else {
+      this.lanToken = token;
+      try {
+        sessionStorage.setItem(LAN_TOKEN_STORAGE_KEY, token);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private clearActiveToken(): void {
+    if (this.transportKind === 'online') {
+      this.onlineToken = null;
+      try {
+        sessionStorage.removeItem(ONLINE_TOKEN_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    } else {
+      this.lanToken = null;
+      try {
+        sessionStorage.removeItem(LAN_TOKEN_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private tearDownTransport(): void {
+    this.clearReconnectTimer();
+    this.pendingMessages = [];
+    if (this.localHostHandle) {
+      const h = this.localHostHandle;
+      this.localHostHandle = null;
+      h.close();
+    }
+    if (this.ws) {
+      const oldWs = this.ws;
+      this.ws = null;
+      oldWs.onopen = null;
+      oldWs.onmessage = null;
+      oldWs.onclose = null;
+      oldWs.onerror = null;
+      try {
+        oldWs.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Switch back to the live Online WebSocket server (wss://...).
+   */
+  public setOnlineMode(): void {
+    if (this.transportKind === 'online' && !this.manualDisconnect) return;
+    this.manualDisconnect = true;
+    this.tearDownTransport();
+    this.transportKind = 'online';
+    this.customLanWsUrl = null;
+    this.hasConnectedOnce = false;
+    this.manualDisconnect = false;
+    this.callbacks.onConnectionState?.('disconnected');
+  }
+
+  /**
+   * Switch to LAN client mode connecting to a Host phone's Hotspot WebSocket URL.
+   */
+  public setLanClientMode(wsUrl: string): void {
+    this.manualDisconnect = true;
+    this.tearDownTransport();
+    this.transportKind = 'lan_client';
+    this.customLanWsUrl = wsUrl;
+    this.hasConnectedOnce = false;
+    this.manualDisconnect = false;
+    this.serverClockOffsetMs = 0;
+    // Fresh LAN session avoids colliding with a previous Hotspot host's token
+    this.clearActiveToken();
+  }
+
+  /**
+   * Attach directly in-process to the Host phone's LanServerCore (zero latency).
+   */
+  public attachLanHost(hostController: LanHostController): void {
+    this.manualDisconnect = true;
+    this.tearDownTransport();
+    this.transportKind = 'lan_host';
+    this.customLanWsUrl = null;
+    this.hasConnectedOnce = true;
+    this.manualDisconnect = false;
+    this.serverClockOffsetMs = 0;
+    this.clearActiveToken();
+
+    this.localHostHandle = hostController.attachLocalClient((jsonPayload) => {
+      try {
+        const msg = JSON.parse(jsonPayload) as ServerMessage;
+        this.handleMessage(msg);
+      } catch {
+        // ignore malformed packet
+      }
+    });
+    this.callbacks.onConnectionState?.('connected');
+  }
+
+  public disconnect(): void {
+    this.manualDisconnect = true;
+    this.tearDownTransport();
+    this.callbacks.onConnectionState?.('disconnected');
+  }
+
   private resolveWsUrl(): string {
+    if (this.transportKind === 'lan_client' && this.customLanWsUrl) {
+      return this.customLanWsUrl;
+    }
     const win = window as unknown as { __QAFZAT_WS_URL__?: string };
     if (typeof win.__QAFZAT_WS_URL__ === 'string' && /^wss?:\/\//i.test(win.__QAFZAT_WS_URL__)) {
       return win.__QAFZAT_WS_URL__;
@@ -83,23 +239,26 @@ export class MultiplayerClient {
   }
 
   public connect(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.manualDisconnect) return;
+    if (this.transportKind === 'lan_host') return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
+    const url = this.resolveWsUrl();
     this.callbacks.onConnectionState?.(this.hasConnectedOnce ? 'reconnecting' : 'connecting');
 
     try {
-      const ws = new WebSocket(this.resolveWsUrl());
+      const ws = new WebSocket(url);
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         this.hasConnectedOnce = true;
         this.callbacks.onConnectionState?.('connected');
-        // Resume existing room session if token exists
-        if (this.reconnectToken) {
-          ws.send(JSON.stringify({ type: 'session:resume', reconnectToken: this.reconnectToken }));
+        const token = this.getActiveToken();
+        if (token) {
+          ws.send(JSON.stringify({ type: 'session:resume', reconnectToken: token }));
         }
         while (this.pendingMessages.length > 0) {
           const next = this.pendingMessages.shift();
@@ -108,6 +267,7 @@ export class MultiplayerClient {
       };
 
       ws.onmessage = (event) => {
+        if (this.ws !== ws) return;
         try {
           const msg = JSON.parse(event.data) as ServerMessage;
           this.handleMessage(msg);
@@ -117,8 +277,16 @@ export class MultiplayerClient {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.ws = null;
-        if (!this.disposed) {
+        if (!this.disposed && !this.manualDisconnect) {
+          if (this.transportKind === 'lan_client' && !this.hasConnectedOnce) {
+            this.callbacks.onConnectionState?.('disconnected');
+            this.callbacks.onRoomError?.(
+              'تعذّر الاتصال بخادم Hotspot على هذا العنوان. تأكد من اتصالك بشبكة المضيف وصحة عنوان IP والمنفذ.'
+            );
+            return;
+          }
           this.callbacks.onConnectionState?.(this.hasConnectedOnce ? 'reconnecting' : 'disconnected');
           this.reconnectTimer = window.setTimeout(() => this.connect(), 2000);
         }
@@ -129,6 +297,9 @@ export class MultiplayerClient {
       };
     } catch {
       this.callbacks.onConnectionState?.('disconnected');
+      if (this.transportKind === 'lan_client') {
+        this.callbacks.onRoomError?.('عنوان IP المحلي غير صالح. مثال صحيح: 192.168.43.1:8787');
+      }
     }
   }
 
@@ -143,12 +314,14 @@ export class MultiplayerClient {
       case 'welcome':
         this.syncClock(msg.serverTimeMs);
         this.playerId = msg.playerId;
-        if (!this.reconnectToken) {
-          this.reconnectToken = msg.reconnectToken;
-          try {
-            sessionStorage.setItem(TOKEN_STORAGE_KEY, msg.reconnectToken);
-          } catch {
-            // ignore
+        if (!this.getActiveToken() && this.transportKind !== 'lan_host') {
+          this.setActiveToken(msg.reconnectToken);
+        }
+        // Flush any queued messages for in-process LAN host once playerId is assigned
+        if (this.transportKind === 'lan_host' && this.localHostHandle) {
+          while (this.pendingMessages.length > 0) {
+            const next = this.pendingMessages.shift();
+            if (next) this.localHostHandle.send(JSON.stringify(next));
           }
         }
         this.callbacks.onWelcome?.(msg.playerId);
@@ -177,6 +350,12 @@ export class MultiplayerClient {
       case 'room:mirror_state':
         this.callbacks.onMirrorState?.(msg.mirrorStates);
         break;
+      case 'room:balloon_puff':
+        this.callbacks.onBalloonPuff?.(msg.playerId, msg.dirX, msg.dirZ, msg.power);
+        break;
+      case 'room:mansion_key':
+        this.callbacks.onMansionKey?.(msg.playerId, msg.keyId, msg.collectedKeys);
+        break;
       case 'room:countdown':
         this.syncClock(msg.serverTimeMs);
         this.callbacks.onCountdown?.(
@@ -199,6 +378,15 @@ export class MultiplayerClient {
   }
 
   private send(msg: ClientMessage): void {
+    if (this.transportKind === 'lan_host') {
+      if (this.localHostHandle && this.playerId) {
+        this.localHostHandle.send(JSON.stringify(msg));
+      } else if (msg.type !== 'player:state') {
+        this.pendingMessages.push(msg);
+      }
+      return;
+    }
+
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
     } else if (msg.type !== 'player:state') {
@@ -216,6 +404,7 @@ export class MultiplayerClient {
     mode: ChallengeMode,
     targetPlayerCount?: number
   ): void {
+    this.manualDisconnect = false;
     this.connect();
     this.send({
       type: 'room:create',
@@ -230,12 +419,17 @@ export class MultiplayerClient {
   }
 
   public joinRoom(code: string, name: string, appearance: CharacterAppearance): void {
+    this.manualDisconnect = false;
     this.connect();
     this.send({ type: 'room:join', code: code.trim().toUpperCase(), name, appearance });
   }
 
   public leaveRoom(): void {
-    this.send({ type: 'room:leave' });
+    if (this.isConnected()) {
+      this.send({ type: 'room:leave' });
+    } else {
+      this.callbacks.onRoomLeft?.();
+    }
   }
 
   public updateProfile(name: string, appearance: CharacterAppearance): void {
@@ -282,12 +476,19 @@ export class MultiplayerClient {
     this.send({ type: 'player:finish', finishTimeMs });
   }
 
+  public sendBalloonPuff(dirX: number, dirZ: number, power = 1): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'balloon:puff', dirX, dirZ, power });
+  }
+
+  public sendMansionKey(keyId: string): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'mansion:key', keyId });
+  }
+
   public dispose(): void {
     this.disposed = true;
-    if (this.reconnectTimer !== null) {
-      clearTimeout(this.reconnectTimer);
-    }
-    this.ws?.close();
-    this.ws = null;
+    this.manualDisconnect = true;
+    this.tearDownTransport();
   }
 }

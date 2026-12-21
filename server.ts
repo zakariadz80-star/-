@@ -72,6 +72,7 @@ interface ServerRoom {
   teamResults: TeamResultEntry[];
   mirrorStates?: Record<TeamId, MirrorTeamState>;
   lastMirrorEmitAt: number;
+  collectedMansionKeys: Set<string>;
   raceStartedAt: number | null;
   countdownEndsAt: number | null;
   countdownTimer: NodeJS.Timeout | null;
@@ -148,7 +149,7 @@ function assignTeams(room: ServerRoom): void {
       m.teamId = idx < 2 ? 'teamA' : 'teamB';
       m.chainOrder = idx % 2;
     });
-  } else if (stageDef.teamMode === 'chain') {
+  } else if (stageDef.teamMode === 'chain' || stageDef.teamMode === 'balloon') {
     members.forEach((m, idx) => {
       m.teamId = 'teamA';
       m.chainOrder = idx;
@@ -252,14 +253,14 @@ function computeTeamResults(room: ServerRoom): TeamResultEntry[] {
     return entries;
   }
 
-  // Chain cooperative single team
+  // Chain or Balloon cooperative single team
   const finishedCount = members.filter((m) => m.finished).length;
   const total = members.length;
   const allDone = total >= (stageDef.minPlayers ?? 4) && finishedCount >= total;
   return [
     {
       teamId: 'teamA',
-      nameAr: 'فريق السلسلة الحديدية',
+      nameAr: stageDef.teamMode === 'balloon' ? 'فريق البالون المجنون' : 'فريق السلسلة الحديدية',
       members: members.map((m) => m.name),
       membersFinished: finishedCount,
       membersTotal: total,
@@ -337,6 +338,7 @@ function resetPlayersForStart(room: ServerRoom): void {
   const stage = getStageDef(room.stageId);
   assignTeams(room);
   room.rankings = [];
+  room.collectedMansionKeys.clear();
   const members = Array.from(room.players.values());
 
   if (stage.teamMode === 'mirror') {
@@ -492,6 +494,7 @@ function handleMessage(
         rankings: [],
         teamResults: [],
         lastMirrorEmitAt: 0,
+        collectedMansionKeys: new Set<string>(),
         raceStartedAt: null,
         countdownEndsAt: null,
         countdownTimer: null,
@@ -763,6 +766,37 @@ function handleMessage(
       broadcast(room, { type: 'room:state', room: toRoomSnapshot(room) });
       break;
     }
+
+    case 'balloon:puff': {
+      if (!player.roomCode) return;
+      const room = rooms.get(player.roomCode);
+      if (!room || room.stageId !== 'balloon_slide') return;
+      const dirX = clamp(finiteNumber(msg.dirX, 0), -1.5, 1.5);
+      const dirZ = clamp(finiteNumber(msg.dirZ, -1), -1.5, 1.5);
+      const power = clamp(finiteNumber(msg.power, 1), 0.2, 1.6);
+      broadcast(
+        room,
+        { type: 'room:balloon_puff', playerId: player.id, dirX, dirZ, power },
+        player.id
+      );
+      break;
+    }
+
+    case 'mansion:key': {
+      if (!player.roomCode) return;
+      const room = rooms.get(player.roomCode);
+      if (!room || room.stageId !== 'monster_mansion') return;
+      const keyId = String(msg.keyId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (!keyId) return;
+      room.collectedMansionKeys.add(keyId);
+      broadcast(room, {
+        type: 'room:mansion_key',
+        playerId: player.id,
+        keyId,
+        collectedKeys: Array.from(room.collectedMansionKeys),
+      });
+      break;
+    }
   }
 }
 
@@ -775,7 +809,7 @@ async function startServer() {
       ok: true,
       rooms: rooms.size,
       players: Array.from(players.values()).filter((p) => p.connected).length,
-      stages: 8,
+      stages: 10,
       serverTimeMs: Date.now(),
     });
   });

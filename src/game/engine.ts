@@ -61,6 +61,8 @@ export interface EngineCallbacks {
   }) => void;
   onWebGLContextLost?: () => void;
   getServerTimeMs?: () => number;
+  onBalloonPuff?: (dirX: number, dirZ: number, power: number) => void;
+  onMansionKey?: (keyId: string) => void;
 }
 
 const GRAVITY = 28;
@@ -201,6 +203,18 @@ export class QafzatGameEngine {
   private teamForceX = 0;
   private teamForceY = 0;
   private teamForceZ = 0;
+
+  // Stage 9 (Balloon Slide) & Stage 10 (Monster Mansion) state
+  private balloonPuffs = 0;
+  private balloonPuffCooldown = 0;
+  private balloonSplashAccum = 0;
+  private balloonSpikeCooldown = 0;
+  private balloonWobble = 0;
+  private mansionHidden = false;
+  private monsterAlert = false;
+  private monsterCatchCooldown = 0;
+  private trapDoorCooldown = 0;
+  private exitLockedBannerCooldown = 0;
 
   constructor(container: HTMLElement, appearance: CharacterAppearance, callbacks: EngineCallbacks) {
     this.container = container;
@@ -511,7 +525,7 @@ export class QafzatGameEngine {
     this.rimLight.color.setHex(def.rimColor);
 
     this.clearWeather();
-    if (def.weather === 'snow' || def.weather === 'embers') {
+    if (def.weather === 'snow' || def.weather === 'embers' || def.weather === 'spray') {
       const count = 150; // lightweight Android-friendly particle budget
       const positions = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
@@ -521,11 +535,12 @@ export class QafzatGameEngine {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const colorHex = def.weather === 'snow' ? 0xe0f2fe : def.weather === 'spray' ? 0x7dd3fc : 0xf97316;
       const mat = new THREE.PointsMaterial({
-        color: def.weather === 'snow' ? 0xe0f2fe : 0xf97316,
-        size: def.weather === 'snow' ? 0.34 : 0.28,
+        color: colorHex,
+        size: def.weather === 'snow' ? 0.34 : def.weather === 'spray' ? 0.3 : 0.28,
         transparent: true,
-        opacity: def.weather === 'snow' ? 0.72 : 0.85,
+        opacity: def.weather === 'snow' ? 0.72 : def.weather === 'spray' ? 0.78 : 0.85,
         depthWrite: false,
       });
       this.weatherPoints = new THREE.Points(geo, mat);
@@ -611,9 +626,59 @@ export class QafzatGameEngine {
     this.anim = 'idle';
     this.bannerText = null;
     this.bannerTimer = 0;
+    this.balloonPuffs = 0;
+    this.balloonPuffCooldown = 0;
+    this.balloonSplashAccum = 0;
+    this.balloonSpikeCooldown = 0;
+    this.balloonWobble = 0;
+    this.mansionHidden = false;
+    this.monsterAlert = false;
+    this.monsterCatchCooldown = 0;
+    this.trapDoorCooldown = 0;
+    this.exitLockedBannerCooldown = 0;
+    if (this.level.balloonMesh) {
+      this.level.balloonMesh.position.set(this.px, this.py + 2.25, this.pz);
+      this.level.balloonMesh.rotation.set(0, 0, 0);
+    }
+    this.playerRig.root.scale.setScalar(1);
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.rotY;
     this.emitHud();
+  }
+
+  public applyRemoteBalloonPuff(dirX: number, dirZ: number, power: number): void {
+    if (this.stageId !== 'balloon_slide' || this.screen !== 'playing' || this.finished) return;
+    const p = Math.min(1.6, Math.max(0.4, power));
+    this.vx += dirX * 5.4 * p;
+    this.vz += dirZ * 6.2 * p;
+    this.balloonPuffs += 1;
+    this.balloonWobble = 0.5;
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
+    this.audio.airPuff(0.88 + Math.random() * 0.28);
+    const bx = this.level.balloonMesh?.position.x ?? this.px;
+    const by = this.level.balloonMesh?.position.y ?? this.py + 2.1;
+    const bz = (this.level.balloonMesh?.position.z ?? this.pz) + 3.1;
+    this.particles.spawnBurst(bx, by, bz, 12, 0xf8fafc, 5.2, 0.26, 2, 0.42);
+  }
+
+  public applyRemoteMansionKeys(collectedKeys: string[]): void {
+    if (this.stageId !== 'monster_mansion' || !this.level.collectMansionKeyById) return;
+    let newlyAdded = 0;
+    for (const keyId of collectedKeys) {
+      if (this.level.collectMansionKeyById(keyId)) newlyAdded++;
+    }
+    if (newlyAdded > 0) {
+      const total = this.level.mansionKeys?.length ?? 3;
+      const done = this.level.mansionKeys?.filter((k) => k.collected).length ?? 0;
+      if (done >= total) {
+        this.audio.doorUnlock();
+        this.showBanner('تم فتح بوابة الهروب!', 2.2);
+      } else {
+        this.audio.keyPickup();
+        this.showBanner(`تم جمع مفتاح (${done}/${total})`, 1.6);
+      }
+      this.emitHud();
+    }
   }
 
   public showBanner(text: string, duration = 1.6): void {
@@ -744,9 +809,15 @@ export class QafzatGameEngine {
 
   private emitHud(): void {
     const { rank, totalPlayers } = this.computeRank();
-    const limitMs = this.mode === 'time_trial' ? getTimeLimitSec(this.stageId, this.difficulty) * 1000 : null;
+    const isTimed = this.mode === 'time_trial' || Boolean(this.level.def.alwaysTimed);
+    const limitMs = isTimed ? getTimeLimitSec(this.stageId, this.difficulty) * 1000 : null;
     const timeRemainingMs =
       limitMs !== null ? Math.max(0, limitMs + this.timeBonusMs - this.elapsedMs) : null;
+    const mansionKeysTotal = this.level.mansionKeys?.length ?? null;
+    const mansionKeys =
+      this.level.mansionKeys !== undefined
+        ? this.level.mansionKeys.filter((k) => k.collected).length
+        : null;
     this.callbacks.onHudUpdate({
       elapsedMs: this.elapsedMs,
       timeRemainingMs,
@@ -778,13 +849,21 @@ export class QafzatGameEngine {
           : this.level.def.teamMode === 'chain'
           ? (this.finished ? 1 : 0) +
             Array.from(this.remoteAvatars.values()).filter((a) => a.finished).length
+          : this.level.def.teamMode === 'balloon'
+          ? (this.finished ? 1 : 0) +
+            Array.from(this.remoteAvatars.values()).filter((a) => a.finished).length
           : null,
       teamTotalCount:
         this.level.def.teamMode === 'mirror'
           ? 2
-          : this.level.def.teamMode === 'chain'
+          : this.level.def.teamMode === 'chain' || this.level.def.teamMode === 'balloon'
           ? 1 + this.remoteAvatars.size
           : null,
+      balloonPuffs: this.stageId === 'balloon_slide' ? this.balloonPuffs : null,
+      mansionKeys,
+      mansionKeysTotal,
+      mansionHidden: this.stageId === 'monster_mansion' ? this.mansionHidden : false,
+      monsterAlert: this.stageId === 'monster_mansion' ? this.monsterAlert : false,
     });
   }
 
@@ -823,8 +902,8 @@ export class QafzatGameEngine {
     const def = this.level.def;
     this.elapsedMs += dt * 1000;
 
-    // Time Trial countdown check
-    if (this.mode === 'time_trial') {
+    // Time Trial or mandatory stage timer countdown check
+    if (this.mode === 'time_trial' || def.alwaysTimed) {
       const limitMs = getTimeLimitSec(this.stageId, this.difficulty) * 1000 + this.timeBonusMs;
       if (this.elapsedMs >= limitMs) {
         this.failedReason = 'time_up';
@@ -883,7 +962,45 @@ export class QafzatGameEngine {
 
     const effectiveMoveSpeed = this.boostTimer > 0 ? MOVE_SPEED * 1.65 : MOVE_SPEED;
 
-    if (wantDash && this.dashCooldown <= 0 && this.stumbleTimer <= 0) {
+    this.balloonPuffCooldown = Math.max(0, this.balloonPuffCooldown - dt);
+    this.balloonSpikeCooldown = Math.max(0, this.balloonSpikeCooldown - dt);
+    this.balloonWobble = Math.max(0, this.balloonWobble - dt * 1.8);
+    this.monsterCatchCooldown = Math.max(0, this.monsterCatchCooldown - dt);
+    this.trapDoorCooldown = Math.max(0, this.trapDoorCooldown - dt);
+    this.exitLockedBannerCooldown = Math.max(0, this.exitLockedBannerCooldown - dt);
+
+    // Stage 9: Crazy Balloon Water Slide — hilarious cartoon air-puff propulsion!
+    if (this.stageId === 'balloon_slide') {
+      // Gentle downhill slide glide + responsive steering along curves
+      this.vz = THREE.MathUtils.damp(this.vz, -11.4 + (-moveFwd) * 2.2, 2.2, dt);
+      this.vx = THREE.MathUtils.damp(this.vx, moveRight * 10.6, 5.2, dt);
+
+      const wantPuff = wantDash || this.jumpBufferTimer > 0;
+      if (wantPuff && this.balloonPuffCooldown <= 0) {
+        this.jumpBufferTimer = 0;
+        this.balloonPuffCooldown = 0.34;
+        const pDirX = Math.abs(moveRight) > 0.1 ? moveRight * 0.85 : 0;
+        const pDirZ = -1.0;
+        this.vx += pDirX * 7.2;
+        this.vz += pDirZ * 6.4;
+        this.balloonPuffs += 1;
+        this.balloonWobble = 0.65;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.22);
+        this.audio.airPuff(0.92 + Math.random() * 0.24);
+        const bx = this.level.balloonMesh?.position.x ?? this.px;
+        const by = this.level.balloonMesh?.position.y ?? this.py + 2.1;
+        const bz = (this.level.balloonMesh?.position.z ?? this.pz) + 3.1;
+        this.particles.spawnBurst(bx, by, bz, 16, 0xf8fafc, 6.2, 0.3, 2, 0.45);
+        this.callbacks.onBalloonPuff?.(pDirX, pDirZ, 1.0);
+      }
+
+      // Water splash trail
+      this.balloonSplashAccum += dt;
+      if (this.balloonSplashAccum >= 0.09) {
+        this.balloonSplashAccum = 0;
+        this.particles.spawnBurst(this.px, this.py + 0.15, this.pz + 0.8, 3, 0x7dd3fc, 2.8, 0.16, 4, 0.28);
+      }
+    } else if (wantDash && this.dashCooldown <= 0 && this.stumbleTimer <= 0) {
       this.dashTimer = DASH_DURATION;
       this.rollAnimTimer = 0;
       this.dashCooldown = DASH_COOLDOWN;
@@ -900,7 +1017,11 @@ export class QafzatGameEngine {
       this.particles.spawnBurst(this.px, this.py + 0.5, this.pz, 10, 0xf97316, 4.5, 0.2, 4, 0.36);
     }
 
-    if (this.dashTimer > 0) {
+    if (this.stageId === 'balloon_slide') {
+      // Face downhill along the water slide with slight tilt into turns
+      const targetRotY = THREE.MathUtils.clamp(-moveRight * 0.28, -0.42, 0.42);
+      this.rotY = THREE.MathUtils.damp(this.rotY, targetRotY, 8, dt);
+    } else if (this.dashTimer > 0) {
       this.dashTimer -= dt;
       if (this.dashTimer <= 0) {
         this.rollAnimTimer = 0.24; // athletic tuck-roll out of dash!
@@ -1069,7 +1190,171 @@ export class QafzatGameEngine {
       }
     }
 
-    if (this.stumbleTimer <= 0.12) {
+    // Stage 9: Waterslide curve rails & spike collision bounce
+    if (this.stageId === 'balloon_slide' && this.level.slideCenterAt) {
+      const c = this.level.slideCenterAt(this.pz);
+      this.py = Math.max(this.py, c.y);
+      const offset = this.px - c.x;
+      const safeLimit = c.halfWidth - 0.85;
+      if (Math.abs(offset) > safeLimit && this.pz < this.level.startZ - 6 && this.pz > this.level.finishZ + 6) {
+        const side = Math.sign(offset) || 1;
+        this.px = c.x + side * safeLimit;
+        this.vx = -side * Math.max(7.5, Math.abs(this.vx) * 0.7);
+        if (this.balloonSpikeCooldown <= 0) {
+          this.balloonSpikeCooldown = 0.52;
+          this.balloonWobble = 0.9;
+          this.shakeIntensity = 0.42;
+          this.audio.knockback();
+          this.audio.waterSplash();
+          this.particles.spawnBurst(this.px + side * 0.5, this.py + 0.9, this.pz, 14, 0xfb7185, 6.0, 0.22, 6, 0.4);
+          this.showBanner('احذر الأشواك!', 0.9);
+        }
+      }
+      if (this.level.balloonMesh) {
+        this.level.balloonMesh.position.set(
+          this.px,
+          this.py + 2.25 + Math.sin(this.simTime * 5.2) * 0.14,
+          this.pz - 0.35
+        );
+        this.level.balloonMesh.rotation.z =
+          -THREE.MathUtils.clamp(this.vx * 0.032, -0.32, 0.32) +
+          Math.sin(this.simTime * 22) * this.balloonWobble * 0.16;
+        this.level.balloonMesh.rotation.x = 0.08 + Math.cos(this.simTime * 18) * this.balloonWobble * 0.08;
+        const puffScale = 1 + this.balloonWobble * 0.14;
+        this.level.balloonMesh.scale.set(puffScale, 1 - this.balloonWobble * 0.08, puffScale);
+      }
+    }
+
+    // Stage 10: Monster Mansion stealth hiding zones, keys, trap doors & monster sight cones!
+    if (this.stageId === 'monster_mansion') {
+      // Hiding spots
+      this.mansionHidden = Boolean(
+        this.level.mansionHidingZones?.some(
+          (hz) => Math.hypot(this.px - hz.x, this.pz - hz.z) <= hz.radius
+        )
+      );
+      const targetScale = this.mansionHidden ? 0.68 : 1.0;
+      const curS = THREE.MathUtils.damp(this.playerRig.root.scale.y, targetScale, 12, dt);
+      this.playerRig.root.scale.set(1, curS, 1);
+
+      // Golden puzzle keys pickup
+      if (this.level.mansionKeys && this.level.collectMansionKeyById) {
+        const total = this.level.mansionKeys.length;
+        for (const k of this.level.mansionKeys) {
+          if (k.collected) continue;
+          if (Math.hypot(this.px - k.x, this.pz - k.z) <= 1.85) {
+            this.level.collectMansionKeyById(k.id);
+            const done = this.level.mansionKeys.filter((item) => item.collected).length;
+            this.particles.spawnBurst(k.x, k.y, k.z, 18, 0xfbbf24, 5.8, 0.24, 8, 0.48);
+            if (done >= total) {
+              this.audio.doorUnlock();
+              this.showBanner('تم فتح بوابة الهروب!', 2.4);
+            } else {
+              this.audio.keyPickup();
+              this.showBanner(`مفتاح ذهبي! (${done}/${total})`, 1.8);
+            }
+            this.callbacks.onMansionKey?.(k.id);
+            this.emitHud();
+          }
+        }
+      }
+
+      // Partition wall solid blocking outside doors + Trap Doors + Locked Exit Gate
+      if (this.level.mansionDoors) {
+        for (const door of this.level.mansionDoors) {
+          if (door.isExit) {
+            if (!door.opened && this.pz < door.z + 1.25 && this.pz > door.z - 1.5 && Math.abs(this.px) < door.width / 2 + 10) {
+              this.pz = door.z + 1.25;
+              this.vz = Math.max(0, this.vz);
+              if (this.exitLockedBannerCooldown <= 0) {
+                this.exitLockedBannerCooldown = 2.0;
+                this.audio.trapDoor();
+                const done = this.level.mansionKeys?.filter((k) => k.collected).length ?? 0;
+                const total = this.level.mansionKeys?.length ?? 3;
+                this.showBanner(`البوابة مغلقة! اجمع المفاتيح (${done}/${total})`, 1.8);
+              }
+            }
+            continue;
+          }
+          if (door.isTrap && Math.abs(this.pz - door.z) < 1.35 && Math.abs(this.px - door.x) < door.width / 2 + 0.3) {
+            if (this.trapDoorCooldown <= 0) {
+              this.trapDoorCooldown = 0.85;
+              this.pz = door.z + 3.2;
+              this.vz = 9.0;
+              this.vy = 4.2;
+              this.stumbleTimer = 0.45;
+              this.shakeIntensity = 0.46;
+              this.audio.trapDoor();
+              this.particles.spawnBurst(door.x, 1.8, door.z + 0.8, 16, 0xc026d3, 5.5, 0.24, 6, 0.42);
+              this.showBanner('باب فخ! جرّب باباً آخر', 1.6);
+            }
+          }
+        }
+        // Keep players from passing through solid stone segments between the 3 doors (z = -56)
+        if (Math.abs(this.pz + 56) < 1.05) {
+          const inRealDoor = Math.abs(this.px) < 2.15;
+          if (!inRealDoor) {
+            this.pz = this.pz >= -56 ? -54.95 : -57.05;
+            this.vz = 0;
+          }
+        }
+      }
+
+      // Patrolling goofy monsters detection via lantern sight cone
+      let anyAlert = false;
+      if (this.level.mansionMonsters) {
+        for (const m of this.level.mansionMonsters) {
+          const dx = this.px - m.x;
+          const dz = this.pz - m.z;
+          const dist = Math.hypot(dx, dz);
+          let sees = false;
+          if (!this.mansionHidden && dist < m.sightDist) {
+            const fx = -Math.sin(m.yaw);
+            const fz = -Math.cos(m.yaw);
+            const dot = (dx * fx + dz * fz) / Math.max(0.001, dist);
+            if (dot >= m.sightCos || dist < 2.2) {
+              sees = true;
+            }
+          }
+          m.alert = sees;
+          if (sees) anyAlert = true;
+          if (sees && this.monsterCatchCooldown <= 0 && dist < 2.35) {
+            this.monsterCatchCooldown = 1.6;
+            this.audio.monsterGrowl();
+            this.shakeIntensity = 0.55;
+            if (this.mode === 'survival' && this.livesRemaining !== null) {
+              this.livesRemaining -= 1;
+              if (this.livesRemaining <= 0) {
+                this.failedReason = 'out_of_lives';
+                this.audio.fail();
+                this.emitHud();
+                this.callbacks.onFail?.('out_of_lives');
+                return;
+              }
+            }
+            this.px = this.respawnX;
+            this.py = this.respawnY + 0.4;
+            this.pz = this.respawnZ;
+            this.vx = 0;
+            this.vz = 0;
+            this.showBanner('أمسك بك الوحش! اختبئ خلف الخزائن', 1.9);
+            this.particles.spawnBurst(this.px, this.py + 1.0, this.pz, 14, 0xef4444, 5.2, 0.24, 6, 0.42);
+          }
+        }
+      }
+      if (anyAlert && !this.monsterAlert) {
+        this.audio.monsterGrowl();
+      }
+      this.monsterAlert = anyAlert;
+    } else {
+      this.mansionHidden = false;
+      this.monsterAlert = false;
+      if (Math.abs(this.playerRig.root.scale.y - 1) > 0.01) {
+        this.playerRig.root.scale.setScalar(1);
+      }
+    }
+
+    if (this.stumbleTimer <= 0.12 && this.stageId !== 'balloon_slide') {
       const hit = this.level.queryHazards(this.px, this.py, this.pz, PLAYER_RADIUS, PLAYER_HEIGHT);
       if (hit) {
         this.vx = hit.nx * hit.strength;
@@ -1203,8 +1488,25 @@ export class QafzatGameEngine {
 
   private updateRemoteAvatars(dt: number): void {
     const smooth = 1 - Math.exp(-12 * dt);
+    // Update remote avatars (on balloon_slide, teammates visually cling to the 4 balloon handles!)
+    let gripIdx = 0;
+    const gripOffsets: [number, number, number][] = [
+      [2.1, 0.6, -0.75],
+      [-2.1, 0.6, 0.85],
+      [2.1, 0.6, 0.85],
+    ];
     for (const av of this.remoteAvatars.values()) {
       const r = av.rig.root;
+      if (this.stageId === 'balloon_slide' && this.level.balloonMesh) {
+        const off = gripOffsets[gripIdx % gripOffsets.length];
+        gripIdx++;
+        r.position.x += (this.level.balloonMesh.position.x + off[0] - r.position.x) * smooth;
+        r.position.y += (this.level.balloonMesh.position.y - 1.55 + off[1] - r.position.y) * smooth;
+        r.position.z += (this.level.balloonMesh.position.z + off[2] - r.position.z) * smooth;
+        r.rotation.y += (this.rotY - r.rotation.y) * smooth;
+        av.rig.updateAnimation(dt, 'slide', 10, 1, 0);
+        continue;
+      }
       r.position.x += (av.targetX - r.position.x) * smooth;
       r.position.y += (av.targetY - r.position.y) * smooth;
       r.position.z += (av.targetZ - r.position.z) * smooth;
@@ -1350,7 +1652,8 @@ export class QafzatGameEngine {
     _currentLookAt.lerp(_camLookAt, Math.min(1, dt * 12));
     this.camera.lookAt(_currentLookAt);
 
-    const targetFov = this.dashTimer > 0 ? 66 : 58;
+    const targetFov =
+      this.stageId === 'balloon_slide' ? (this.balloonWobble > 0.1 ? 68 : 63) : this.dashTimer > 0 ? 66 : 58;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 9, dt);
       this.camera.updateProjectionMatrix();
@@ -1384,11 +1687,18 @@ export class QafzatGameEngine {
       const attr = this.weatherPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       const isSnow = def.weather === 'snow';
+      const isSpray = def.weather === 'spray';
       for (let i = 0; i < arr.length; i += 3) {
         if (isSnow) {
           arr[i] += Math.sin(this.simTime * 1.4 + i) * 1.4 * dt;
           arr[i + 1] -= 4.8 * dt;
           if (arr[i + 1] < -4) arr[i + 1] = 18;
+        } else if (isSpray) {
+          arr[i] += Math.sin(this.simTime * 3.1 + i) * 2.2 * dt;
+          arr[i + 1] -= 3.2 * dt;
+          arr[i + 2] += 14.5 * dt;
+          if (arr[i + 1] < -4) arr[i + 1] = 12;
+          if (arr[i + 2] > 26) arr[i + 2] = -26;
         } else {
           arr[i] += Math.sin(this.simTime * 2.1 + i) * 0.9 * dt;
           arr[i + 1] += 3.6 * dt;

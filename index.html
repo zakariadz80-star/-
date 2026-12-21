@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>قفزة الأبطال – Qafzat AlAbtal</title>
+    <meta name="description" content="لعبة حفلات ثلاثية الأبعاد جماعية مليئة بالعقبات المتحركة والمنحدرات وسباق خط النهاية بواجهة عربية كاملة." />
+    <meta property="og:title" content="قفزة الأبطال – Qafzat AlAbtal" />
+    <meta property="og:description" content="لعبة حفلات ثلاثية الأبعاد جماعية مليئة بالعقبات المتحركة والمنحدرات وسباق خط النهاية بواجهة عربية كاملة." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0b1633" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="screen-orientation" content="landscape" />
+    <meta name="x5-orientation" content="landscape" />
+    <meta name="x5-fullscreen" content="true" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=Changa:wght@600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          localStorage.setItem('qafzat_alabtal_orientation', 'landscape');
+          if (window.AndroidInterface && typeof window.AndroidInterface.lockLandscape === 'function') {
+            window.AndroidInterface.lockLandscape();
+          } else if (window.AndroidBridge && typeof window.AndroidBridge.setOrientation === 'function') {
+            window.AndroidBridge.setOrientation('landscape');
+          } else if (window.Android && typeof window.Android.lockLandscape === 'function') {
+            window.Android.lockLandscape();
+          }
+          if (window.screen && window.screen.orientation && typeof window.screen.orientation.lock === 'function') {
+            window.screen.orientation.lock('landscape').catch(function () {});
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="overflow-hidden select-none bg-[#060b1d]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

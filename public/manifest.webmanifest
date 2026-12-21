@@ -1,0 +1,11 @@
+{
+  "name": "قفزة الأبطال – Qafzat AlAbtal",
+  "short_name": "قفزة الأبطال",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1633",
+  "theme_color": "#0b1633",
+  "lang": "ar",
+  "dir": "rtl"
+}

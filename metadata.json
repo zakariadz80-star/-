@@ -1,0 +1,6 @@
+{
+  "name": "قفزة الأبطال – Qafzat AlAbtal",
+  "description": "لعبة حفلات ثلاثية الأبعاد جماعية مليئة بالعقبات المتحركة والمنحدرات وسباق خط النهاية بواجهة عربية كاملة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

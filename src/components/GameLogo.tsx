@@ -1,14 +1,32 @@
-export function GameLogo({ compact = false }: { compact?: boolean }) {
+import type { AppLanguage } from '../game/types.ts';
+
+export function GameLogo({
+  compact = false,
+  language = 'ar',
+  align = 'center',
+}: {
+  compact?: boolean;
+  language?: AppLanguage;
+  align?: 'center' | 'start';
+}) {
+  const isEn = language === 'en';
+  const primary = isEn ? 'Qafzat AlAbtal' : 'قفزة الأبطال';
+  const secondary = isEn ? 'قفزة الأبطال' : 'Qafzat AlAbtal';
+
   return (
-    <div className="flex flex-col items-center text-center select-none pointer-events-none">
-      <div className="flex items-center justify-center gap-3">
+    <div
+      className={`flex flex-col select-none pointer-events-none ${
+        align === 'start' ? 'items-start text-start' : 'items-center text-center'
+      }`}
+    >
+      <div className="flex items-center gap-2.5">
         <svg
-          width={compact ? 42 : 62}
-          height={compact ? 42 : 62}
+          width={compact ? 38 : 52}
+          height={compact ? 38 : 52}
           viewBox="0 0 64 64"
           fill="none"
           aria-hidden="true"
-          className="drop-shadow-[0_6px_12px_rgba(4,10,26,0.65)]"
+          className="shrink-0 drop-shadow-[0_6px_12px_rgba(4,10,26,0.65)]"
         >
           <path
             d="M10 44L6 18L21 30L32 10L43 30L58 18L54 44H10Z"
@@ -33,28 +51,28 @@ export function GameLogo({ compact = false }: { compact?: boolean }) {
         </svg>
 
         <h1
-          className={`font-display font-extrabold text-[#f8fafc] tracking-tight leading-none ${
-            compact ? 'text-2xl' : 'text-5xl sm:text-6xl'
+          className={`font-display font-extrabold text-[#f8fafc] tracking-tight leading-none whitespace-nowrap ${
+            compact ? 'text-2xl' : isEn ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
           }`}
           style={{
-            WebkitTextStroke: compact ? '1.2px #0b1633' : '2.2px #0b1633',
+            WebkitTextStroke: compact ? '1.2px #0b1633' : '2px #0b1633',
             paintOrder: 'stroke fill',
-            textShadow: '0 6px 0 #0b1633',
+            textShadow: '0 5px 0 #0b1633',
           }}
         >
-          قفزة الأبطال
+          {primary}
         </h1>
       </div>
 
       {!compact && (
         <p
-          className="font-display font-bold text-[#f59e0b] text-base sm:text-lg tracking-[0.08em] mt-1.5"
+          className="font-display font-bold text-[#f59e0b] text-xs sm:text-sm tracking-[0.06em] mt-1"
           style={{
-            textShadow: '0 3px 0 #0b1633',
+            textShadow: '0 2px 0 #0b1633',
           }}
-          dir="ltr"
+          dir={isEn ? 'rtl' : 'ltr'}
         >
-          Qafzat AlAbtal
+          {secondary}
         </p>
       )}
     </div>

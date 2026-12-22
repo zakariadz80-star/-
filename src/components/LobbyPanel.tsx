@@ -138,9 +138,14 @@ export function LobbyPanel({
                 {diffDef.nameAr}
               </span>
               <span className="px-2 py-0.5 rounded-lg bg-[#1e2d5c] text-slate-200 border border-slate-600">
-                {modeDef.nameAr}
+                {stageDef.partyMode ? 'نمط جماعي' : modeDef.nameAr}
               </span>
             </div>
+            {stageDef.partyMode && (
+              <div className="mt-1.5 text-[11px] font-bold text-amber-200">
+                {stageDef.shortDescAr}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

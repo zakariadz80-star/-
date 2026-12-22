@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Users,
-  LogIn,
   Palette,
   Settings,
   Pause,
@@ -25,6 +24,14 @@ import {
   EyeOff,
   Eye,
   Wind,
+  Gift,
+  Languages,
+  Sparkles,
+  User,
+  Coins,
+  Layers,
+  ToggleRight,
+  Crown,
 } from 'lucide-react';
 import { QafzatGameEngine } from './game/engine.ts';
 import { MultiplayerClient } from './game/network.ts';
@@ -57,9 +64,38 @@ import {
   type RoomSnapshot,
   type TeamResultEntry,
 } from './game/types.ts';
+import {
+  applyAppearanceWithOwnership,
+  applyRaceResultToProfile,
+  buyShopItem,
+  claimDailyReward,
+  claimMilestoneReward,
+  createDefaultProfile,
+  getActiveProfile,
+  getClaimableRewardCount,
+  getLevelInfo,
+  loadProfileStore,
+  saveProfileStore,
+  type PlayerProfile,
+  type ProfileStore,
+  type RaceRewardSummary,
+  type ShopCategory,
+} from './game/profile.ts';
+import { getUiText } from './game/i18n.ts';
+import type { PartyMatchState } from './game/partyTypes.ts';
+import {
+  SQUID_PRIZE_XP_BASE,
+  isSquidStageId,
+  type SquidTournamentState,
+} from './game/squidTypes.ts';
 import { GameLogo } from './components/GameLogo.tsx';
+import { PartyHudBar } from './components/PartyHudBar.tsx';
+import { SquidMenuModal } from './components/SquidMenuModal.tsx';
+import { SquidChallengeOverlay } from './components/SquidChallengeOverlay.tsx';
 import { TouchControls } from './components/TouchControls.tsx';
 import { CharacterModal } from './components/CharacterModal.tsx';
+import { ProfileModal } from './components/ProfileModal.tsx';
+import { RewardsModal } from './components/RewardsModal.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { JoinRoomModal } from './components/JoinRoomModal.tsx';
 import { CreateRoomModal } from './components/CreateRoomModal.tsx';
@@ -84,6 +120,7 @@ function loadSettings(): GameSettings {
     qualityPreset: 'medium',
     showTouchControls: detectTouchDevice(),
     cameraSensitivity: 1.0,
+    language: 'ar',
     playerName: 'بطل السباق',
     appearance: { colorId: 'royal', outfit: 'vest', accessory: 'crest' },
     selectedStageId: 'hammers_hell',
@@ -112,6 +149,7 @@ function loadSettings(): GameSettings {
         typeof parsed.cameraSensitivity === 'number'
           ? parsed.cameraSensitivity
           : defaults.cameraSensitivity,
+      language: parsed.language === 'en' ? 'en' : 'ar',
       playerName:
         typeof parsed.playerName === 'string' && parsed.playerName.trim()
           ? parsed.playerName.trim().slice(0, 18)
@@ -168,15 +206,38 @@ export default function App() {
   const lanIpRefreshTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
 
-  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
-  const [bestTimesMap, setBestTimesMap] = useState<Record<string, number>>(() =>
-    loadBestTimesMap()
+  const [initialSettings] = useState<GameSettings>(() => loadSettings());
+  const [profileStore, setProfileStore] = useState<ProfileStore>(() =>
+    loadProfileStore(
+      initialSettings.playerName,
+      initialSettings.appearance,
+      loadBestTimesMap()
+    )
   );
+  const activeProfile = getActiveProfile(profileStore);
+
+  const [settings, setSettings] = useState<GameSettings>(() => ({
+    ...initialSettings,
+    playerName: activeProfile.name,
+    appearance: sanitizeAppearance(activeProfile.appearance),
+    selectedStageId: activeProfile.selectedStageId,
+  }));
+  const [lastReward, setLastReward] = useState<RaceRewardSummary | null>(null);
   const [screen, setScreen] = useState<GameScreen>('menu');
   const [mpMode, setMpMode] = useState<MultiplayerMode>('online');
   const [nativeLanAvailable, setNativeLanAvailable] = useState(() => isNativeLanHostAvailable());
   const [activeModal, setActiveModal] = useState<
-    'multiplayer' | 'stages' | 'characters' | 'settings' | 'create' | 'join' | null
+    | 'multiplayer'
+    | 'squid'
+    | 'stages'
+    | 'characters'
+    | 'shop'
+    | 'rewards'
+    | 'profile'
+    | 'settings'
+    | 'create'
+    | 'join'
+    | null
   >(null);
   const [inviteCode, setInviteCode] = useState('');
   const [webglLost, setWebglLost] = useState(false);
@@ -184,6 +245,8 @@ export default function App() {
   const [isPortraitNow, setIsPortraitNow] = useState(() => isViewportPortrait());
   const [rotateDismissed, setRotateDismissed] = useState(false);
   const [failedReason, setFailedReason] = useState<'time_up' | 'out_of_lives' | null>(null);
+  const [partyState, setPartyState] = useState<PartyMatchState | null>(null);
+  const [squidState, setSquidState] = useState<SquidTournamentState | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>({
     elapsedMs: 0,
@@ -192,6 +255,8 @@ export default function App() {
     checkpointIndex: 0,
     totalCheckpoints: 2,
     dashCooldownRatio: 0,
+    punchCooldownRatio: 0,
+    punchAllowed: true,
     rank: 1,
     totalPlayers: 1,
     finishTimeMs: null,
@@ -223,6 +288,86 @@ export default function App() {
 
   const settingsRef = useRef<GameSettings>(settings);
   settingsRef.current = settings;
+
+  const hudRef = useRef<HudSnapshot>(hud);
+  hudRef.current = hud;
+
+  const profileStoreRef = useRef<ProfileStore>(profileStore);
+  profileStoreRef.current = profileStore;
+
+  const rewardRecordedRef = useRef<boolean>(false);
+  const squidAwardedRef = useRef<string | null>(null);
+  const squidStageRef = useRef<StageId | null>(null);
+
+  const bestTimesMap = activeProfile.bestTimes;
+
+  const commitProfileStore = (updater: (prev: ProfileStore) => ProfileStore) => {
+    setProfileStore((prev) => {
+      const next = updater(prev);
+      saveProfileStore(next);
+      return next;
+    });
+  };
+
+  const recordRaceReward = (finished: boolean, finishMs?: number) => {
+    if (rewardRecordedRef.current) return;
+    rewardRecordedRef.current = true;
+    const currentRoom = roomRef.current;
+    const stageId = currentRoom?.stageId ?? settingsRef.current.selectedStageId;
+    const difficulty = currentRoom?.difficulty ?? settingsRef.current.selectedDifficulty;
+    const won = finished && (!currentRoom || hudRef.current.rank === 1);
+    const starsCollected = hudRef.current.bonusCollected;
+
+    let computedSummary: RaceRewardSummary | null = null;
+    setProfileStore((prev) => {
+      const current = getActiveProfile(prev);
+      const { profile: updated, summary } = applyRaceResultToProfile(current, {
+        finished,
+        won,
+        starsCollected,
+        difficulty,
+        stageId,
+        finishMs,
+      });
+      computedSummary = summary;
+      const nextStore: ProfileStore = {
+        ...prev,
+        profiles: prev.profiles.map((p) => (p.id === updated.id ? updated : p)),
+      };
+      saveProfileStore(nextStore);
+      if (summary.isNewBest) {
+        try {
+          localStorage.setItem(BEST_TIMES_MAP_KEY, JSON.stringify(updated.bestTimes));
+        } catch {
+          // ignore
+        }
+      }
+      return nextStore;
+    });
+    if (computedSummary) setLastReward(computedSummary);
+  };
+
+  const awardSquidPrizeIfWinner = (sq: SquidTournamentState | null) => {
+    if (!sq || sq.phase !== 'champion' || !sq.winnerPlayerId) return;
+    if (squidAwardedRef.current === sq.tournamentId) return;
+    const myId = netRef.current?.getPlayerId() ?? 'solo_hero';
+    if (sq.winnerPlayerId !== myId) return;
+    squidAwardedRef.current = sq.tournamentId;
+    commitProfileStore((prev) => {
+      const current = getActiveProfile(prev);
+      const updated: PlayerProfile = {
+        ...current,
+        coins: current.coins + sq.prizeCoins,
+        xp: current.xp + SQUID_PRIZE_XP_BASE,
+        wins: current.wins + 1,
+        races: current.races + 1,
+      };
+      return {
+        ...prev,
+        profiles: prev.profiles.map((p) => (p.id === updated.id ? updated : p)),
+      };
+    });
+  };
 
   const clearCountdownTimer = () => {
     if (countdownTimerRef.current !== null) {
@@ -340,6 +485,15 @@ export default function App() {
       engineRef.current?.setMultiplayerMode(true);
       engineRef.current?.setMirrorStates(nextRoom.mirrorStates);
       engineRef.current?.syncRemotePlayers(nextRoom.players, net.getPlayerId());
+      if (nextRoom.squidState) {
+        setSquidState(nextRoom.squidState);
+        engineRef.current?.setSquidState(nextRoom.squidState);
+        awardSquidPrizeIfWinner(nextRoom.squidState);
+      } else if (nextRoom.phase === 'lobby') {
+        setSquidState(null);
+        engineRef.current?.setSquidState(null);
+        squidStageRef.current = null;
+      }
 
       if (nextRoom.phase === 'lobby') {
         clearCountdownTimer();
@@ -349,9 +503,18 @@ export default function App() {
         setScreen('lobby');
         engineRef.current?.setScreen('lobby');
       } else if (nextRoom.phase === 'playing' && screenRef.current === 'lobby') {
+        squidStageRef.current = nextRoom.stageId;
         engineRef.current?.loadStage(nextRoom.stageId, nextRoom.difficulty, nextRoom.mode);
         engineRef.current?.setSyncRaceStart(nextRoom.raceStartedAt);
         setScreen('playing');
+        engineRef.current?.setScreen('playing');
+      } else if (
+        nextRoom.phase === 'playing' &&
+        isSquidStageId(nextRoom.stageId) &&
+        squidStageRef.current !== nextRoom.stageId
+      ) {
+        squidStageRef.current = nextRoom.stageId;
+        engineRef.current?.loadStage(nextRoom.stageId, nextRoom.difficulty, nextRoom.mode);
         engineRef.current?.setScreen('playing');
       }
     };
@@ -382,8 +545,11 @@ export default function App() {
         setRankings([]);
         setTeamResults([]);
         setFailedReason(null);
+        setSquidState(null);
+        squidStageRef.current = null;
         engineRef.current?.setMultiplayerMode(false);
         engineRef.current?.setMirrorStates(undefined);
+        engineRef.current?.clearSoloSquidTournament();
         engineRef.current?.setSyncRaceStart(null);
         engineRef.current?.clearRemotePlayers();
         engineRef.current?.loadStage(
@@ -410,6 +576,8 @@ export default function App() {
         engineRef.current?.applyRemoteMansionKeys(collectedKeys);
       },
       onCountdown: (stageId, difficulty, mode, countdownEndsAt, raceStartedAt) => {
+        rewardRecordedRef.current = false;
+        setLastReward(null);
         setFailedReason(null);
         const def = getStageDef(stageId);
         const myId = net.getPlayerId();
@@ -435,6 +603,34 @@ export default function App() {
           engineRef.current?.setScreen('playing');
         }
       },
+      onPartyState: (nextPartyState) => {
+        setPartyState(nextPartyState);
+        engineRef.current?.setPartyState(nextPartyState);
+      },
+      onSquidState: (nextSquidState) => {
+        setSquidState(nextSquidState);
+        engineRef.current?.setSquidState(nextSquidState);
+        awardSquidPrizeIfWinner(nextSquidState);
+        if (
+          nextSquidState.active &&
+          isSquidStageId(nextSquidState.stageId) &&
+          squidStageRef.current !== nextSquidState.stageId
+        ) {
+          squidStageRef.current = nextSquidState.stageId;
+          engineRef.current?.loadStage(
+            nextSquidState.stageId,
+            roomRef.current?.difficulty ?? settingsRef.current.selectedDifficulty,
+            roomRef.current?.mode ?? settingsRef.current.selectedMode
+          );
+          if (screenRef.current !== 'playing') {
+            setScreen('playing');
+            engineRef.current?.setScreen('playing');
+          }
+        }
+      },
+      onPlayerPunch: (playerId, x, y, z, dirX, dirZ) => {
+        engineRef.current?.applyRemotePunch(playerId, x, y, z, dirX, dirZ);
+      },
       onRankings: (nextRankings, nextTeamResults) => {
         setRankings(nextRankings);
         if (nextTeamResults) setTeamResults(nextTeamResults);
@@ -451,27 +647,14 @@ export default function App() {
         setFailedReason(null);
         if (roomRef.current) {
           net.sendFinish(finishMs);
-        } else {
-          const key = `${settingsRef.current.selectedStageId}_${settingsRef.current.selectedDifficulty}`;
-          setBestTimesMap((prev) => {
-            const current = prev[key];
-            if (current === undefined || finishMs < current) {
-              const updated = { ...prev, [key]: finishMs };
-              try {
-                localStorage.setItem(BEST_TIMES_MAP_KEY, JSON.stringify(updated));
-              } catch {
-                // ignore
-              }
-              return updated;
-            }
-            return prev;
-          });
         }
+        recordRaceReward(true, finishMs);
         setScreen('finished');
         engineRef.current?.setScreen('finished');
       },
       onFail: (reason) => {
         setFailedReason(reason);
+        recordRaceReward(false);
         setScreen('finished');
         engineRef.current?.setScreen('finished');
       },
@@ -486,6 +669,22 @@ export default function App() {
       },
       onMansionKey: (keyId) => {
         netRef.current?.sendMansionKey(keyId);
+      },
+      onPartyAction: (payload) => {
+        netRef.current?.sendPartyAction(payload);
+      },
+      onPartyStateUpdate: (nextState) => {
+        setPartyState(nextState);
+      },
+      onSquidAction: (payload) => {
+        netRef.current?.sendSquidAction(payload);
+      },
+      onSquidStateUpdate: (nextState) => {
+        setSquidState(nextState);
+        awardSquidPrizeIfWinner(nextState);
+      },
+      onPunch: (dirX, dirZ) => {
+        netRef.current?.sendPunch(dirX, dirZ);
       },
     });
     engine.audio.setMuted(settings.muted);
@@ -522,6 +721,10 @@ export default function App() {
     engineRef.current?.setQualityPreset(settings.qualityPreset);
     engineRef.current?.setAppearance(settings.appearance);
     engineRef.current?.setCameraSensitivity(settings.cameraSensitivity);
+    const lang = settings.language === 'en' ? 'en' : 'ar';
+    engineRef.current?.setMenuHeroSide(lang === 'en' ? 'right' : 'left');
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
     if (roomRef.current) {
       netRef.current?.updateProfile(settings.playerName, settings.appearance);
     }
@@ -558,6 +761,120 @@ export default function App() {
     setSettings((prev) => ({ ...prev, ...next }));
   };
 
+  const handleBuyShopItem = (
+    category: ShopCategory,
+    itemId: string
+  ): { ok: boolean; error?: string } => {
+    const current = getActiveProfile(profileStoreRef.current);
+    const result = buyShopItem(current, category, itemId);
+    if (!result.ok) {
+      return { ok: false, error: result.error };
+    }
+    engineRef.current?.audio.click();
+    commitProfileStore((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.id === result.profile.id ? result.profile : p)),
+    }));
+    updateSettings({ appearance: result.profile.appearance });
+    return { ok: true };
+  };
+
+  const handleClaimDailyReward = () => {
+    const current = getActiveProfile(profileStoreRef.current);
+    const res = claimDailyReward(current);
+    if (!res.ok) return;
+    engineRef.current?.audio.checkpoint();
+    commitProfileStore((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.id === res.profile.id ? res.profile : p)),
+    }));
+  };
+
+  const handleClaimMilestone = (milestoneId: string) => {
+    const current = getActiveProfile(profileStoreRef.current);
+    const res = claimMilestoneReward(current, milestoneId);
+    if (!res.ok) return;
+    engineRef.current?.audio.checkpoint();
+    commitProfileStore((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.id === res.profile.id ? res.profile : p)),
+    }));
+  };
+
+  const handleSaveCharacter = (candidateAppearance: GameSettings['appearance'], playerName: string) => {
+    const cleanName = playerName.trim().slice(0, 18) || 'بطل السباق';
+    const current = getActiveProfile(profileStoreRef.current);
+    const safeAppearance = applyAppearanceWithOwnership(current, candidateAppearance);
+    commitProfileStore((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) =>
+        p.id === current.id ? { ...p, name: cleanName, appearance: safeAppearance } : p
+      ),
+    }));
+    updateSettings({ playerName: cleanName, appearance: safeAppearance });
+  };
+
+  const handleSwitchProfile = (profileId: string) => {
+    const target = profileStoreRef.current.profiles.find((p) => p.id === profileId);
+    if (!target) return;
+    engineRef.current?.audio.click();
+    commitProfileStore((prev) => ({ ...prev, activeProfileId: profileId }));
+    updateSettings({
+      playerName: target.name,
+      appearance: sanitizeAppearance(target.appearance),
+      selectedStageId: target.selectedStageId,
+    });
+    if (!roomRef.current) {
+      engineRef.current?.loadStage(
+        target.selectedStageId,
+        settingsRef.current.selectedDifficulty,
+        settingsRef.current.selectedMode
+      );
+    }
+  };
+
+  const handleCreateProfile = (name: string) => {
+    engineRef.current?.audio.click();
+    const fresh = createDefaultProfile(name);
+    commitProfileStore((prev) => ({
+      activeProfileId: fresh.id,
+      profiles: [...prev.profiles, fresh],
+    }));
+    updateSettings({
+      playerName: fresh.name,
+      appearance: sanitizeAppearance(fresh.appearance),
+      selectedStageId: fresh.selectedStageId,
+    });
+  };
+
+  const handleRenameProfile = (profileId: string, newName: string) => {
+    const clean = newName.trim().slice(0, 18);
+    if (!clean) return;
+    commitProfileStore((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.id === profileId ? { ...p, name: clean } : p)),
+    }));
+    if (profileId === profileStoreRef.current.activeProfileId) {
+      updateSettings({ playerName: clean });
+    }
+  };
+
+  const handleDeleteProfile = (profileId: string) => {
+    const prev = profileStoreRef.current;
+    if (prev.profiles.length <= 1) return;
+    const remaining = prev.profiles.filter((p) => p.id !== profileId);
+    const nextActive =
+      prev.activeProfileId === profileId
+        ? remaining[0]
+        : remaining.find((p) => p.id === prev.activeProfileId) ?? remaining[0];
+    commitProfileStore(() => ({ activeProfileId: nextActive.id, profiles: remaining }));
+    updateSettings({
+      playerName: nextActive.name,
+      appearance: sanitizeAppearance(nextActive.appearance),
+      selectedStageId: nextActive.selectedStageId,
+    });
+  };
+
   const requestLandscapeLock = () => {
     void enforceLandscapeOrientation(isTouchDevice);
   };
@@ -579,6 +896,10 @@ export default function App() {
       setActiveModal('multiplayer');
       return;
     }
+    if (isSquidStageId(sId)) {
+      setActiveModal('squid');
+      return;
+    }
     if (overrideStageId || overrideDifficulty || overrideMode) {
       updateSettings({ selectedStageId: sId, selectedDifficulty: diff, selectedMode: md });
     }
@@ -587,6 +908,8 @@ export default function App() {
       setRoom(null);
     }
     stopLanHost();
+    rewardRecordedRef.current = false;
+    setLastReward(null);
     setFailedReason(null);
     setTeamResults([]);
     engineRef.current?.setMultiplayerMode(false);
@@ -601,6 +924,8 @@ export default function App() {
 
   const handleRestartOrRematch = () => {
     engineRef.current?.audio.click();
+    rewardRecordedRef.current = false;
+    setLastReward(null);
     setFailedReason(null);
     if (roomRef.current) {
       netRef.current?.resetRoom();
@@ -641,6 +966,12 @@ export default function App() {
   ) => {
     engineRef.current?.audio.click();
     const cleanCount = sanitizeTargetPlayerCount(stageId, targetPlayerCount);
+    commitProfileStore((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) =>
+        p.id === prev.activeProfileId ? { ...p, selectedStageId: stageId } : p
+      ),
+    }));
     updateSettings({
       selectedStageId: stageId,
       selectedDifficulty: difficulty,
@@ -671,8 +1002,11 @@ export default function App() {
     }
     setRankings([]);
     setTeamResults([]);
+    setSquidState(null);
+    squidStageRef.current = null;
     engineRef.current?.setMultiplayerMode(false);
     engineRef.current?.setMirrorStates(undefined);
+    engineRef.current?.clearSoloSquidTournament();
     engineRef.current?.setSyncRaceStart(null);
     engineRef.current?.clearRemotePlayers();
     engineRef.current?.loadStage(
@@ -682,6 +1016,38 @@ export default function App() {
     );
     setScreen('menu');
     engineRef.current?.setScreen('menu');
+  };
+
+  const handleStartSoloSquid = (startAtRound = 0, singleRound = false) => {
+    requestLandscapeLock();
+    engineRef.current?.audio.click();
+    engineRef.current?.audio.unlock();
+    if (roomRef.current) {
+      netRef.current?.leaveRoom();
+      setRoom(null);
+    }
+    stopLanHost();
+    setActiveModal(null);
+    squidAwardedRef.current = null;
+    squidStageRef.current = null;
+    setRankings([]);
+    setTeamResults([]);
+    setFailedReason(null);
+    engineRef.current?.setMultiplayerMode(false);
+    engineRef.current?.clearRemotePlayers();
+    engineRef.current?.startSoloSquidTournament(startAtRound, singleRound);
+    setScreen('playing');
+  };
+
+  const handleOpenSquidRoomCreate = (mode: MultiplayerMode, stageId: StageId = 'squid_dorm') => {
+    engineRef.current?.audio.click();
+    if (mode === 'lan') {
+      refreshNativeLanAvailability();
+    }
+    updateSettings({ selectedStageId: stageId });
+    setMpMode(mode);
+    setJoinError(null);
+    setActiveModal('create');
   };
 
   const handleCreateRoom = (roomName: string) => {
@@ -778,6 +1144,7 @@ export default function App() {
 
   const isHost = Boolean(room && selfPlayerId && room.hostId === selfPlayerId);
   const currentColor = getColorPreset(settings.appearance.colorId);
+  const activeLevelInfo = getLevelInfo(activeProfile.xp);
   const activeStageId: StageId = room?.stageId ?? settings.selectedStageId;
   const activeDifficulty: DifficultyId = room?.difficulty ?? settings.selectedDifficulty;
   const activeMode: ChallengeMode = room?.mode ?? settings.selectedMode;
@@ -818,124 +1185,232 @@ export default function App() {
         {/* ================================================================ */}
         {/* TITLE SCREEN (MAIN MENU - LANDSCAPE 16:9)                         */}
         {/* ================================================================ */}
-        {screen === 'menu' && (
-          <div className="absolute inset-0 z-10 pointer-events-none flex flex-col items-center justify-between pt-[max(0.9rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-            <div className="flex flex-col items-center">
-              <div className="scale-[0.82] sm:scale-95 md:scale-100 origin-top">
-                <GameLogo />
-              </div>
-              <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+        {screen === 'menu' && (() => {
+          const lang = settings.language === 'en' ? 'en' : 'ar';
+          const isEn = lang === 'en';
+          const ui = getUiText(lang);
+          const claimableRewards = getClaimableRewardCount(activeProfile);
+          return (
+            <div
+              dir={isEn ? 'ltr' : 'rtl'}
+              className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))]"
+            >
+              {/* Subtle tap-to-dance zone over the open 3D hero side */}
+              <button
+                type="button"
+                aria-label={ui.tapHeroHint}
+                onClick={() => engineRef.current?.triggerMenuDance()}
+                className={`pointer-events-auto absolute top-14 bottom-12 w-[48%] ${
+                  isEn ? 'right-4' : 'left-4'
+                } cursor-pointer bg-transparent focus:outline-none`}
+              />
+
+              {/* Top Utility Bar */}
+              <div className="relative z-20 w-full flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     engineRef.current?.audio.click();
-                    setActiveModal('stages');
+                    setActiveModal('profile');
                   }}
-                  className="pointer-events-auto hud-arena px-3 py-1 rounded-full text-slate-100 text-[11px] font-bold flex items-center gap-1.5 border border-white/15 hover:border-amber-400/60"
+                  className="pointer-events-auto btn-arena hud-arena flex items-center gap-2 px-3 py-1.5 rounded-2xl border border-[#ffd166]/45 min-h-[42px]"
                 >
-                  <MapIcon className="w-3.5 h-3.5" style={{ color: activeStageDef.accentColor }} />
-                  <span>{activeStageDef.order}. {activeStageDef.nameAr}</span>
-                  <span className="text-slate-400">·</span>
-                  <span style={{ color: activeDifficultyDef.color }}>{activeDifficultyDef.nameAr}</span>
-                  <span className="text-slate-400">·</span>
-                  <span className="text-sky-300">{activeModeDef.nameAr}</span>
-                </button>
-                {activeBestTimeMs !== null && (
-                  <div className="hud-arena px-3 py-1 rounded-full text-slate-100 text-[11px] font-bold flex items-center gap-1.5">
-                    <Trophy className="w-3.5 h-3.5 text-[#f59e0b]" />
-                    <span className="tabular-nums text-[#f59e0b]">{formatTime(activeBestTimeMs)}</span>
+                  <span
+                    className="w-7 h-7 rounded-full border-2 border-white/80 shrink-0"
+                    style={{
+                      background: `linear-gradient(135deg, ${currentColor.primaryColor} 55%, ${currentColor.secondaryColor} 55%)`,
+                    }}
+                  />
+                  <div className={`leading-tight min-w-0 ${isEn ? 'text-left' : 'text-right'}`}>
+                    <div className="text-xs font-extrabold text-white truncate max-w-[120px]">
+                      {activeProfile.name}
+                    </div>
+                    <div className="text-[10px] font-bold text-sky-300 tabular-nums">
+                      {ui.levelShort} {activeLevelInfo.level} · {activeProfile.wins} {ui.winsShort}
+                    </div>
                   </div>
+                </button>
+
+                <div className="pointer-events-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.audio.click();
+                      updateSettings({ language: isEn ? 'ar' : 'en' });
+                    }}
+                    className="btn-arena hud-arena flex items-center gap-1.5 px-3 rounded-2xl border border-sky-400/50 text-sky-200 text-xs font-extrabold min-h-[42px] whitespace-nowrap"
+                    title={ui.languageTitle}
+                  >
+                    <Languages className="w-4 h-4" />
+                    <span>{ui.langSwitch}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.audio.click();
+                      setActiveModal('shop');
+                    }}
+                    className="btn-arena hud-arena flex items-center gap-1.5 px-3 rounded-2xl border border-amber-400/65 text-amber-300 text-xs sm:text-sm font-extrabold tabular-nums min-h-[42px]"
+                  >
+                    <Coins className="w-4 h-4" />
+                    <span>{activeProfile.coins}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Main Side Command Panel (leaves open half clear for animated 3D hero & world) */}
+              <div className="relative z-20 flex-1 min-h-0 flex items-center justify-start py-1">
+                <div className="pointer-events-auto animate-menu-rise w-full max-w-[300px] sm:max-w-[332px] flex flex-col gap-2">
+                  <GameLogo language={lang} align="start" />
+
+                  {/* Active World Quick Selector */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.audio.click();
+                      setActiveModal('stages');
+                    }}
+                    className="btn-arena hud-arena w-full px-3 py-1.5 rounded-2xl border border-white/20 hover:border-amber-400/70 flex items-center justify-between gap-2 text-xs font-bold"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MapIcon className="w-3.5 h-3.5 shrink-0" style={{ color: activeStageDef.accentColor }} />
+                      <span className="truncate text-white">
+                        {activeStageDef.order}. {activeStageDef.nameAr}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 text-[10px]">
+                      <span style={{ color: activeDifficultyDef.color }}>
+                        {activeDifficultyDef.nameAr}
+                      </span>
+                      {activeBestTimeMs !== null && (
+                        <span className="flex items-center gap-0.5 text-amber-300 tabular-nums">
+                          <Trophy className="w-3 h-3" />
+                          {formatTime(activeBestTimeMs)}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* 1. Primary Hero CTA: PLAY */}
+                  <button
+                    type="button"
+                    onClick={() => startSoloPlay()}
+                    className="btn-arena w-full flex items-center justify-center gap-2.5 h-12 sm:h-[54px] px-5 rounded-2xl bg-[#d92652] text-white font-display font-extrabold text-xl sm:text-2xl tracking-wide border-[3px] border-[#0b1633] shadow-[0_5px_0_#0b1633] whitespace-nowrap"
+                  >
+                    <Play className="w-6 h-6 fill-current shrink-0" />
+                    <span>{ui.play}</span>
+                  </button>
+
+                  {/* 1b. Standalone Championship Section (🏆 بطولة) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      requestLandscapeLock();
+                      engineRef.current?.audio.click();
+                      setActiveModal('squid');
+                    }}
+                    className="btn-arena w-full flex items-center justify-center gap-2 h-11 px-4 rounded-2xl bg-gradient-to-l from-amber-500 via-pink-600 to-teal-600 text-white font-display font-extrabold text-sm sm:text-base border-2 border-amber-300/90 shadow-[0_4px_0_#060d20] whitespace-nowrap"
+                  >
+                    <Trophy className="w-4 h-4 text-amber-200 shrink-0" />
+                    <span>{isEn ? 'Championship' : 'بطولة'}</span>
+                  </button>
+
+                  {/* 2–5. Crisp 2x2 Action Grid */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        requestLandscapeLock();
+                        engineRef.current?.audio.click();
+                        setJoinError(null);
+                        setActiveModal('multiplayer');
+                      }}
+                      className="btn-arena flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#ea580c] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633] whitespace-nowrap"
+                    >
+                      <Users className="w-4 h-4 shrink-0" strokeWidth={2.6} />
+                      <span>{ui.multiplayer}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        engineRef.current?.audio.click();
+                        setActiveModal('characters');
+                      }}
+                      className="btn-arena flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#1e3a8a] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-sky-300/55 shadow-[0_4px_0_#060d20] whitespace-nowrap"
+                    >
+                      <Palette className="w-4 h-4 shrink-0" style={{ color: currentColor.secondaryColor }} />
+                      <span>{ui.character}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        engineRef.current?.audio.click();
+                        setActiveModal('stages');
+                      }}
+                      className="btn-arena flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#059669] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-[#022c22] shadow-[0_4px_0_#022c22] whitespace-nowrap"
+                    >
+                      <MapIcon className="w-4 h-4 shrink-0" strokeWidth={2.6} />
+                      <span>{ui.worlds}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        engineRef.current?.audio.click();
+                        setActiveModal('rewards');
+                      }}
+                      className="btn-arena relative flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#b45309] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-amber-300/65 shadow-[0_4px_0_#451a03] whitespace-nowrap"
+                    >
+                      <Gift className="w-4 h-4 text-amber-200 shrink-0" />
+                      <span>{ui.rewards}</span>
+                      {claimableRewards > 0 && (
+                        <span className="absolute -top-1.5 -end-1.5 min-w-[20px] h-5 px-1 rounded-full bg-emerald-500 border-2 border-[#0b1633] text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center">
+                          {claimableRewards}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* 6. SETTINGS */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.audio.click();
+                      setActiveModal('settings');
+                    }}
+                    className="btn-arena w-full flex items-center justify-center gap-2 h-10 px-3 rounded-2xl bg-[#14224a]/95 text-slate-100 font-display font-bold text-xs sm:text-sm border border-slate-400/45 shadow-[0_3px_0_#060d20] whitespace-nowrap"
+                  >
+                    <Settings className="w-4 h-4 text-slate-300 shrink-0" />
+                    <span>{ui.settings}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Bottom Hints Row */}
+              <div className="relative z-20 flex items-center justify-between gap-2">
+                {!isTouchDevice ? (
+                  <p className="text-[11px] font-bold text-slate-200 hud-arena px-3 py-1 rounded-xl whitespace-nowrap">
+                    {ui.controlsHint}
+                  </p>
+                ) : (
+                  <span />
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerMenuDance()}
+                  className="pointer-events-auto btn-arena hud-arena px-3 py-1 rounded-xl border border-amber-400/45 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{ui.tapHeroHint}</span>
+                </button>
               </div>
             </div>
-
-            <div className="pointer-events-auto flex flex-col items-center gap-2 w-full max-w-[580px]">
-              <div className="flex items-stretch justify-center gap-2 w-full">
-                <button
-                  type="button"
-                  onClick={() => startSoloPlay()}
-                  className="btn-arena flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-2xl bg-[#d92652] text-white font-display font-extrabold text-lg sm:text-xl border-[3px] border-[#0b1633] shadow-[0_5px_0_#0b1633] whitespace-nowrap"
-                >
-                  <Play className="w-5 h-5 fill-current" />
-                  <span>العب الآن</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    requestLandscapeLock();
-                    engineRef.current?.audio.click();
-                    setJoinError(null);
-                    setActiveModal('multiplayer');
-                  }}
-                  className="btn-arena flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-[#ea580c] text-white font-display font-extrabold text-sm sm:text-base border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633] whitespace-nowrap"
-                >
-                  <Users className="w-4 h-4" strokeWidth={2.6} />
-                  <span>لعب جماعي</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    requestLandscapeLock();
-                    engineRef.current?.audio.click();
-                    setMpMode('online');
-                    setJoinError(null);
-                    setActiveModal('join');
-                  }}
-                  className="btn-arena flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-[#059669] text-white font-display font-extrabold text-sm sm:text-base border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633] whitespace-nowrap"
-                >
-                  <LogIn className="w-4 h-4" strokeWidth={2.6} />
-                  <span>انضم برمز</span>
-                </button>
-              </div>
-
-              <div className="flex items-center justify-center gap-2 w-full max-w-[520px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    engineRef.current?.audio.click();
-                    setActiveModal('stages');
-                  }}
-                  className="btn-arena flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-2xl bg-[#1e2d5c] text-white font-bold text-xs sm:text-sm border border-[#e6a817]/50 shadow-[0_4px_0_#060d20] whitespace-nowrap"
-                >
-                  <MapIcon className="w-4 h-4 text-[#f59e0b]" />
-                  <span>المراحل والتحديات</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    engineRef.current?.audio.click();
-                    setActiveModal('characters');
-                  }}
-                  className="btn-arena flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-2xl bg-[#14224a] text-slate-100 font-bold text-xs sm:text-sm border border-[#e6a817]/40 shadow-[0_4px_0_#060d20] whitespace-nowrap"
-                >
-                  <Palette className="w-4 h-4" style={{ color: currentColor.secondaryColor }} />
-                  <span>تخصيص البطل</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    engineRef.current?.audio.click();
-                    setActiveModal('settings');
-                  }}
-                  className="btn-arena flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-2xl bg-[#14224a] text-slate-100 font-bold text-xs sm:text-sm border border-slate-600/60 shadow-[0_4px_0_#060d20] whitespace-nowrap"
-                >
-                  <Settings className="w-4 h-4 text-slate-300" />
-                  <span>الإعدادات</span>
-                </button>
-              </div>
-
-              {!isTouchDevice && (
-                <p className="text-center text-[11px] font-bold text-slate-200 hud-arena px-3.5 py-1 rounded-xl">
-                  WASD أو الأسهم للحركة · مسافة للقفز · Shift للاندفاع · Esc إيقاف
-                </p>
-              )}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
       {/* ================================================================ */}
       {/* MULTIPLAYER LOBBY                                                 */}
@@ -981,7 +1456,7 @@ export default function App() {
       {/* ================================================================ */}
       {/* ACTIVE GAME HUD (16:9 LANDSCAPE SINGLE TOP BAR)                   */}
       {/* ================================================================ */}
-      {(screen === 'playing' || screen === 'countdown') && (
+      {(screen === 'playing' || screen === 'countdown') && !activeStageDef.isSquidArena && (
         <div className="absolute inset-0 z-10 pointer-events-none">
           <div className="flex items-center justify-between gap-2.5 pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))] pt-[max(0.6rem,env(safe-area-inset-top))]">
             {/* Right in RTL: Timer/Countdown + Lives + Stars + Rank */}
@@ -1090,6 +1565,17 @@ export default function App() {
             </div>
           )}
 
+          {partyState && activeStageDef.partyMode && screen === 'playing' && (
+            <PartyHudBar
+              partyState={partyState}
+              selfPlayerId={netRef.current?.getPlayerId() ?? null}
+              selfTeamId={room?.players.find((p) => p.id === netRef.current?.getPlayerId())?.teamId ?? null}
+              totalPlayers={room ? room.players.length : 1}
+              language={settings.language ?? 'ar'}
+              onToggleHide={() => engineRef.current?.triggerPartyHideToggle()}
+            />
+          )}
+
           {hud.bannerText && (
             <div className="flex justify-center mt-2.5 px-4">
               <div className="px-4 py-1.5 rounded-2xl bg-[#ea580c] text-white font-display font-extrabold text-base border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633]">
@@ -1103,7 +1589,8 @@ export default function App() {
             activeStageDef.teamMode === 'mirror' ||
             activeStageDef.teamMode === 'chain' ||
             activeStageId === 'balloon_slide' ||
-            activeStageId === 'monster_mansion') && (
+            activeStageId === 'monster_mansion' ||
+            activeStageId === 'space_escape') && (
             <div className="flex justify-center mt-1.5 gap-2 px-4 flex-wrap">
               {hud.boosted && (
                 <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-amber-300 flex items-center gap-1 border border-amber-400/50">
@@ -1114,7 +1601,13 @@ export default function App() {
               {hud.onIce && activeStageId !== 'balloon_slide' && (
                 <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-sky-300 flex items-center gap-1 border border-sky-400/50">
                   <Snowflake className="w-3 h-3" />
-                  <span>جليد زلق</span>
+                  <span>{activeStageId === 'giant_kitchen' ? 'أرضية زبدية زلقة' : 'جليد زلق'}</span>
+                </div>
+              )}
+              {activeStageId === 'space_escape' && (
+                <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-cyan-200 flex items-center gap-1 border border-cyan-400/50">
+                  <Sparkles className="w-3 h-3" />
+                  <span>جاذبية منخفضة</span>
                 </div>
               )}
               {activeStageId === 'balloon_slide' && (
@@ -1125,16 +1618,32 @@ export default function App() {
               )}
               {activeStageId === 'monster_mansion' && (
                 <>
+                  <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-purple-200 flex items-center gap-1 border border-purple-400/50 tabular-nums">
+                    <Layers className="w-3 h-3" />
+                    <span>الطابق: {hud.mansionFloor ?? 1}/2</span>
+                  </div>
                   <div
                     className={`hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border tabular-nums ${
-                      (hud.mansionKeys ?? 0) >= (hud.mansionKeysTotal ?? 3)
+                      (hud.mansionSwitches ?? 0) >= (hud.mansionSwitchesTotal ?? 2)
+                        ? 'text-emerald-300 border-emerald-400/60'
+                        : 'text-sky-200 border-sky-400/50'
+                    }`}
+                  >
+                    <ToggleRight className="w-3 h-3" />
+                    <span>
+                      الأزرار: {hud.mansionSwitches ?? 0}/{hud.mansionSwitchesTotal ?? 2}
+                    </span>
+                  </div>
+                  <div
+                    className={`hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border tabular-nums ${
+                      (hud.mansionKeys ?? 0) >= (hud.mansionKeysTotal ?? 4)
                         ? 'text-emerald-300 border-emerald-400/60'
                         : 'text-amber-200 border-amber-400/50'
                     }`}
                   >
                     <KeyRound className="w-3 h-3" />
                     <span>
-                      المفاتيح: {hud.mansionKeys ?? 0}/{hud.mansionKeysTotal ?? 3}
+                      المفاتيح: {hud.mansionKeys ?? 0}/{hud.mansionKeysTotal ?? 4}
                     </span>
                   </div>
                   {hud.mansionHidden && (
@@ -1143,11 +1652,19 @@ export default function App() {
                       <span>مختبئ!</span>
                     </div>
                   )}
-                  {hud.monsterAlert && !hud.mansionHidden && (
-                    <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-rose-300 flex items-center gap-1 border border-rose-500/70">
-                      <Eye className="w-3 h-3" />
-                      <span>احذر! الوحش رآك</span>
+                  {hud.monsterChasing && !hud.mansionHidden ? (
+                    <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-rose-200 bg-rose-900/80 flex items-center gap-1 border border-rose-400">
+                      <AlertTriangle className="w-3 h-3" />
+                      <span>مطاردة! اهرب الآن</span>
                     </div>
+                  ) : (
+                    hud.monsterAlert &&
+                    !hud.mansionHidden && (
+                      <div className="hud-arena px-3 py-0.5 rounded-full text-[11px] font-extrabold text-amber-300 flex items-center gap-1 border border-amber-400/70">
+                        <Eye className="w-3 h-3" />
+                        <span>احذر! الوحش قريب</span>
+                      </div>
+                    )
                   )}
                 </>
               )}
@@ -1177,21 +1694,74 @@ export default function App() {
             </div>
           )}
 
-          {settings.showTouchControls && screen === 'playing' && (
-            <TouchControls
-              dashCooldownRatio={hud.dashCooldownRatio}
-              onMove={(x, y) => {
-                if (!engineRef.current) return;
-                engineRef.current.touchInput.moveX = x;
-                engineRef.current.touchInput.moveY = y;
-              }}
-              onJumpStart={() => engineRef.current?.triggerJump()}
-              onJumpEnd={() => engineRef.current?.releaseJump()}
-              onDash={() => engineRef.current?.triggerDash()}
-            />
-          )}
+          {settings.showTouchControls &&
+            screen === 'playing' &&
+            !squidState?.active &&
+            activeStageId !== 'squid_dorm' && (
+              <TouchControls
+                resetKey={`${screen}_${activeModal ?? ''}_${activeStageId}`}
+                punchCooldownRatio={hud.punchCooldownRatio ?? 0}
+                punchAllowed={hud.punchAllowed ?? true}
+                onMove={(x, y) => {
+                  if (!engineRef.current) return;
+                  engineRef.current.touchInput.moveX = x;
+                  engineRef.current.touchInput.moveY = y;
+                }}
+                onJumpStart={() => engineRef.current?.triggerJump()}
+                onJumpEnd={() => engineRef.current?.releaseJump()}
+                onPunch={() => engineRef.current?.triggerPunch()}
+              />
+            )}
         </div>
       )}
+
+      {/* ================================================================ */}
+      {/* SQUID CHALLENGE TOURNAMENT HUD & TOUCH CONTROLS                  */}
+      {/* ================================================================ */}
+      {(screen === 'playing' || screen === 'lobby') &&
+        (squidState?.active || room?.stageId === 'squid_dorm') && (
+          <>
+            <SquidChallengeOverlay
+              squidState={squidState}
+              room={room}
+              selfPlayerId={selfPlayerId}
+              isHost={!room || isHost}
+              onAction={(payload) => engineRef.current?.dispatchSquidAction(payload)}
+              onStartFromDorm={() => netRef.current?.startSquidTournament(0, false)}
+              onCycleSpectator={(dir) => engineRef.current?.cycleSpectator(dir)}
+              onExitToMenu={handleReturnMenu}
+              onReplaySolo={() =>
+                handleStartSoloSquid(
+                  squidState?.singleRound ? squidState.roundIndex : 0,
+                  Boolean(squidState?.singleRound)
+                )
+              }
+              onResetRoom={() => netRef.current?.resetRoom()}
+            />
+            {settings.showTouchControls &&
+              screen === 'playing' &&
+              squidState?.phase === 'playing' &&
+              (squidState.roundId === 'red_green' ||
+                squidState.roundId === 'final_arena' ||
+                squidState.roundId === 'cannon_arena' ||
+                squidState.roundId === 'coop_relay') && (
+                <TouchControls
+                  resetKey={`${screen}_${activeModal ?? ''}_${squidState.roundId}_${squidState.phase}`}
+                  punchCooldownRatio={hud.punchCooldownRatio ?? 0}
+                  punchAllowed={squidState.roundId === 'final_arena'}
+                  hideJump={squidState.roundId === 'red_green'}
+                  onMove={(x, y) => {
+                    if (!engineRef.current) return;
+                    engineRef.current.touchInput.moveX = x;
+                    engineRef.current.touchInput.moveY = y;
+                  }}
+                  onJumpStart={() => engineRef.current?.triggerJump()}
+                  onJumpEnd={() => engineRef.current?.releaseJump()}
+                  onPunch={() => engineRef.current?.triggerPunch()}
+                />
+              )}
+          </>
+        )}
 
       {/* ================================================================ */}
       {/* PAUSE MODAL                                                       */}
@@ -1291,13 +1861,26 @@ export default function App() {
               </div>
             )}
 
-            {room && rankings.length > 0 && !teamResults.length && !effectiveFailedReason && (
+            {partyState && activeStageDef.partyMode && (
+              <div className="mb-3 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-100 text-xs font-extrabold">
+                <div>{partyState.statusTextAr}</div>
+                {(partyState.mode === 'team_war' || partyState.mode === 'giant_soccer') && (
+                  <div className="mt-1 flex items-center justify-center gap-3 tabular-nums">
+                    <span className="text-blue-300">الأزرق: {partyState.teamScores.teamA}</span>
+                    <span>-</span>
+                    <span className="text-orange-300">البرتقالي: {partyState.teamScores.teamB}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {room && rankings.length > 0 && !teamResults.length && !effectiveFailedReason && !activeStageDef.partyMode && (
               <div className="mb-3 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-extrabold">
                 الفائز: {rankings[0].name} ({formatTime(rankings[0].finishTimeMs)})
               </div>
             )}
 
-            <div className="rounded-2xl bg-[#0b1633] border border-[#e6a817]/50 py-2.5 px-4 mb-3 flex items-center justify-around gap-3">
+            <div className="rounded-2xl bg-[#0b1633] border border-[#e6a817]/50 py-2.5 px-4 mb-2.5 flex items-center justify-around gap-3">
               <div>
                 <div className="text-[11px] font-bold text-[#f59e0b]">
                   {effectiveFailedReason ? 'الوقت المستغرق' : 'زمنك المسجل'}
@@ -1324,6 +1907,29 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {lastReward && (
+              <div className="flex flex-wrap items-center justify-center gap-2 mb-3">
+                <div className="px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-300 text-xs font-extrabold flex items-center gap-1 tabular-nums">
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>+{lastReward.coinsEarned} عملة</span>
+                </div>
+                <div className="px-3 py-1 rounded-xl bg-sky-500/15 border border-sky-400/50 text-sky-300 text-xs font-extrabold flex items-center gap-1 tabular-nums">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>+{lastReward.xpEarned} XP</span>
+                </div>
+                {lastReward.isNewBest && (
+                  <div className="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-xs font-extrabold">
+                    رقم قياسي جديد!
+                  </div>
+                )}
+                {lastReward.leveledUp && (
+                  <div className="px-3 py-1 rounded-xl bg-purple-500/25 border border-purple-400/60 text-purple-200 text-xs font-extrabold">
+                    مستوى جديد: {lastReward.newLevel}!
+                  </div>
+                )}
+              </div>
+            )}
 
             {room && rankings.length > 0 && (
               <div className="text-right space-y-1.5 mb-3.5 max-h-32 overflow-y-auto">
@@ -1401,11 +2007,39 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'characters' && (
+      {(activeModal === 'characters' || activeModal === 'shop') && (
         <CharacterModal
-          currentAppearance={settings.appearance}
-          currentName={settings.playerName}
-          onSave={(appearance, playerName) => updateSettings({ appearance, playerName })}
+          key={activeModal}
+          profile={activeProfile}
+          profiles={profileStore.profiles}
+          initialTab={activeModal === 'shop' ? 'outfit' : 'color'}
+          initialUnownedOnly={activeModal === 'shop'}
+          onSave={handleSaveCharacter}
+          onBuyItem={handleBuyShopItem}
+          onSwitchProfile={handleSwitchProfile}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'rewards' && (
+        <RewardsModal
+          profile={activeProfile}
+          language={settings.language === 'en' ? 'en' : 'ar'}
+          onClaimDaily={handleClaimDailyReward}
+          onClaimMilestone={handleClaimMilestone}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'profile' && (
+        <ProfileModal
+          profiles={profileStore.profiles}
+          activeProfile={activeProfile}
+          onSwitchProfile={handleSwitchProfile}
+          onCreateProfile={handleCreateProfile}
+          onRenameProfile={handleRenameProfile}
+          onDeleteProfile={handleDeleteProfile}
+          onOpenShop={() => setActiveModal('shop')}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -1439,6 +2073,27 @@ export default function App() {
             setActiveModal('join');
           }}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'squid' && (
+        <SquidMenuModal
+          open={true}
+          language={settings.language === 'en' ? 'en' : 'ar'}
+          onClose={() => setActiveModal(null)}
+          onStartSolo={(startAtRound, singleRound) =>
+            handleStartSoloSquid(startAtRound ?? 0, Boolean(singleRound))
+          }
+          onCreateOnlineRoom={(stageId) =>
+            handleOpenSquidRoomCreate('online', stageId ?? 'squid_dorm')
+          }
+          onCreateLanRoom={(stageId) =>
+            handleOpenSquidRoomCreate('lan', stageId ?? 'squid_dorm')
+          }
+          onOpenJoinRoom={() => {
+            setJoinError(null);
+            setActiveModal('join');
+          }}
         />
       )}
 

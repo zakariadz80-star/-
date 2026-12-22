@@ -104,6 +104,18 @@ export class SoundFX {
     this.tone(320, 140, 0.16, 'sawtooth', 0.07);
   }
 
+  public punch(): void {
+    this.noiseBurst(0.12, 1150, 0.16);
+    this.tone(240, 82, 0.13, 'sawtooth', 0.12);
+    this.tone(520, 190, 0.08, 'triangle', 0.08, 0.01);
+  }
+
+  public punchHit(): void {
+    this.noiseBurst(0.15, 580, 0.24);
+    this.tone(185, 58, 0.18, 'sawtooth', 0.2);
+    this.tone(720, 260, 0.1, 'square', 0.08, 0.015);
+  }
+
   public bounce(): void {
     this.tone(220, 880, 0.24, 'sine', 0.18);
     this.tone(330, 660, 0.18, 'triangle', 0.08, 0.04);
@@ -298,6 +310,146 @@ export class SoundFX {
     this.tone(659.25, 880, 0.34, 'sine', 0.16, 0.18);
   }
 
+  public kitchenClang(): void {
+    this.tone(620, 410, 0.2, 'triangle', 0.15, 0);
+    this.tone(940, 520, 0.26, 'sine', 0.11, 0.02);
+    this.noiseBurst(0.14, 2400, 0.1);
+  }
+
+  public chocolateSplash(): void {
+    this.noiseBurst(0.24, 680, 0.12);
+    this.tone(240, 96, 0.26, 'sine', 0.12, 0);
+  }
+
+  public laserZap(): void {
+    this.tone(1180, 210, 0.16, 'sawtooth', 0.14, 0);
+    this.tone(760, 180, 0.14, 'square', 0.07, 0.02);
+    this.noiseBurst(0.1, 3200, 0.08);
+  }
+
+  public lowGravJump(): void {
+    this.tone(260, 720, 0.24, 'sine', 0.13, 0);
+    this.tone(390, 980, 0.22, 'triangle', 0.07, 0.04);
+  }
+
+  // ===== Original Squid Challenge Procedural SFX =====
+  public squidGreenLight(): void {
+    // Original cheerful rhythmic toy-chime cadence (non-copied melody)
+    const melody = [
+      { f: 440, d: 0.09, t: 0 },
+      { f: 554.37, d: 0.09, t: 0.09 },
+      { f: 659.25, d: 0.11, t: 0.18 },
+      { f: 554.37, d: 0.08, t: 0.30 },
+      { f: 880, d: 0.22, t: 0.38 },
+    ];
+    for (const n of melody) {
+      this.tone(n.f, n.f * 1.01, n.d, 'triangle', 0.12, n.t);
+      this.tone(n.f * 0.5, n.f * 0.5, n.d * 0.9, 'sine', 0.05, n.t);
+    }
+  }
+
+  public squidDollTurn(): void {
+    // Mechanical servo whirr + quick hydraulic lock click
+    this.tone(180, 420, 0.22, 'sawtooth', 0.08, 0);
+    this.noiseBurst(0.18, 900, 0.08);
+    this.tone(320, 140, 0.08, 'square', 0.07, 0.21);
+  }
+
+  public squidRedLight(): void {
+    // Sharp halting stop-alarm chord
+    this.tone(520, 150, 0.24, 'sawtooth', 0.15, 0);
+    this.tone(311.13, 116.54, 0.32, 'square', 0.10, 0.03);
+    this.noiseBurst(0.11, 1400, 0.12);
+  }
+
+  public squidElimShot(): void {
+    // Crisp stylized elimination shot crack + deep thump + metallic echo
+    this.noiseBurst(0.16, 1850, 0.24);
+    this.noiseBurst(0.28, 360, 0.20);
+    this.tone(240, 52, 0.22, 'sawtooth', 0.17, 0);
+    this.tone(920, 190, 0.12, 'triangle', 0.11, 0.01);
+  }
+
+  public squidElimFallScream(): void {
+    // Dramatic original cartoon falling whistle + descending scream synth + ground thud
+    this.tone(760, 190, 0.48, 'sawtooth', 0.09, 0.06);
+    this.tone(980, 260, 0.42, 'sine', 0.08, 0.09);
+    this.tone(620, 145, 0.36, 'triangle', 0.07, 0.16);
+    this.noiseBurst(0.18, 280, 0.16);
+    this.tone(110, 44, 0.18, 'sine', 0.15, 0.50);
+  }
+
+  public squidElim(): void {
+    this.squidElimShot();
+    this.squidElimFallScream();
+  }
+
+  public squidWinnerFanfare(): void {
+    // Uplifting crossing/winner announcement horn & bell chime
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.tone(n, n * 1.005, 0.22, 'triangle', 0.12, i * 0.075);
+      this.tone(n * 0.5, n * 0.5, 0.24, 'sine', 0.07, i * 0.075);
+    });
+  }
+
+  public squidCandyOk(): void {
+    this.tone(587.3, 880, 0.18, 'triangle', 0.12, 0);
+    this.tone(880, 1174.6, 0.22, 'sine', 0.1, 0.08);
+  }
+
+  public squidCandyCrack(): void {
+    this.noiseBurst(0.09, 2600, 0.15);
+    this.tone(340, 120, 0.1, 'square', 0.08, 0);
+  }
+
+  public squidTugPull(): void {
+    this.noiseBurst(0.13, 520, 0.16);
+    this.tone(190, 78, 0.14, 'sawtooth', 0.12, 0);
+    this.tone(290, 140, 0.1, 'triangle', 0.08, 0.02);
+  }
+
+  public squidGlassOk(): void {
+    this.tone(980, 1320, 0.1, 'sine', 0.09, 0);
+  }
+
+  public squidGlassBreak(): void {
+    this.noiseBurst(0.28, 3400, 0.2);
+    this.tone(1120, 260, 0.18, 'triangle', 0.1, 0);
+    this.tone(820, 190, 0.22, 'sawtooth', 0.07, 0.04);
+  }
+
+  public squidMarbleWin(): void {
+    this.tone(660, 990, 0.16, 'sine', 0.12, 0);
+    this.tone(880, 1320, 0.18, 'triangle', 0.1, 0.06);
+  }
+
+  public squidMarbleLose(): void {
+    this.tone(360, 160, 0.22, 'sawtooth', 0.11, 0);
+    this.tone(240, 110, 0.28, 'triangle', 0.09, 0.08);
+    this.noiseBurst(0.12, 620, 0.08);
+  }
+
+  public cannonFire(): void {
+    this.noiseBurst(0.18, 420, 0.24);
+    this.tone(180, 48, 0.24, 'sawtooth', 0.18, 0);
+  }
+
+  public cannonBoom(): void {
+    this.noiseBurst(0.38, 220, 0.28);
+    this.noiseBurst(0.22, 920, 0.14);
+    this.tone(120, 32, 0.36, 'sine', 0.22, 0);
+    this.tone(220, 56, 0.22, 'sawtooth', 0.12, 0.02);
+  }
+
+  public squidChampion(): void {
+    const notes = [392, 523.3, 659.3, 784, 1046.5, 1318.5];
+    notes.forEach((n, i) => {
+      this.tone(n, n * 1.01, 0.32, 'triangle', 0.13, i * 0.09);
+      this.tone(n * 0.5, n * 0.5, 0.3, 'sine', 0.06, i * 0.09);
+    });
+  }
+
   private musicTimer: number | null = null;
   private musicMuted = false;
   private musicDesired = false;
@@ -342,6 +494,15 @@ export class SoundFX {
       chain_team: { tempo: 220, notes: [220.0, 261.6, 329.6, 293.7, 220.0, 246.9, 293.7, 196.0], wave: 'triangle' },
       balloon_slide: { tempo: 185, notes: [392.0, 493.9, 587.3, 784.0, 659.3, 587.3, 493.9, 523.3], wave: 'triangle' },
       monster_mansion: { tempo: 340, notes: [196.0, 233.1, 261.6, 246.9, 196.0, 185.0, 220.0, 174.6], wave: 'sine' },
+      giant_kitchen: { tempo: 215, notes: [349.2, 440.0, 523.3, 466.2, 392.0, 440.0, 523.3, 659.3], wave: 'triangle' },
+      space_escape: { tempo: 280, notes: [261.6, 392.0, 493.9, 587.3, 659.3, 493.9, 392.0, 329.6], wave: 'sine' },
+      squid_dorm: { tempo: 360, notes: [196.0, 246.9, 293.7, 246.9, 220.0, 261.6, 293.7, 185.0], wave: 'sine' },
+      squid_red_green: { tempo: 260, notes: [293.7, 293.7, 349.2, 329.6, 261.6, 293.7, 220.0, 293.7], wave: 'triangle' },
+      squid_candy: { tempo: 310, notes: [392.0, 349.2, 329.6, 293.7, 349.2, 329.6, 293.7, 261.6], wave: 'sine' },
+      squid_tug_war: { tempo: 210, notes: [164.8, 196.0, 220.0, 196.0, 174.6, 196.0, 246.9, 196.0], wave: 'triangle' },
+      squid_marbles: { tempo: 380, notes: [220.0, 261.6, 329.6, 293.7, 246.9, 293.7, 261.6, 220.0], wave: 'sine' },
+      squid_glass_bridge: { tempo: 250, notes: [246.9, 293.7, 369.9, 293.7, 261.6, 329.6, 392.0, 246.9], wave: 'triangle' },
+      squid_final: { tempo: 195, notes: [196.0, 246.9, 293.7, 392.0, 369.9, 293.7, 246.9, 220.0], wave: 'sawtooth' },
     };
     const theme = themes[stageId] ?? themes.hammers_hell;
 

@@ -16,7 +16,7 @@ import type {
   StageLevel,
   SweeperHazard,
 } from './levelTypes.ts';
-import { buildThemedWorldScenery } from './worldScenery.ts';
+import { buildStageWorldScenery } from './worldScenery.ts';
 
 export interface LevelBuildContext {
   def: StageDefinition;
@@ -1446,13 +1446,17 @@ export function createLevelBuildContext(
       return 1;
     }
 
+    const scenery = buildStageWorldScenery(def.id);
+    group.add(scenery.group);
+    animCallbacks.push((time) => scenery.update(time));
+
     function dispose(): void {
+      scenery.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       scene.remove(group);
     }
 
-    buildThemedWorldScenery(def, group, trackGeo, trackMat, animCallbacks);
     update(0, 0);
 
     return {

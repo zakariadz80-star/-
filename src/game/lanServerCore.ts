@@ -21,6 +21,10 @@ import {
   type DifficultyId,
   type StageId,
 } from './stages.ts';
+import { PartyMatchEngine } from './partyEngineCore.ts';
+import type { PartyActionPayload } from './partyTypes.ts';
+import { SquidTournamentEngine } from './squidEngineCore.ts';
+import { SQUID_ROUNDS, isSquidStageId, type SquidActionPayload } from './squidTypes.ts';
 
 export const LAN_MAX_PLAYERS = 8;
 export const LAN_DEFAULT_PORT = 8787;
@@ -39,8 +43,10 @@ const ALLOWED_ANIMS = new Set<PlayerAnimState>([
   'slide',
   'roll',
   'dash',
+  'punch',
   'stumble',
   'knockback',
+  'emote',
   'victory',
 ]);
 
@@ -56,6 +62,7 @@ interface LanPlayerRecord extends PlayerNetState {
   reconnectToken: string;
   disconnectTimer: ReturnType<typeof setTimeout> | null;
   lastStateAt: number;
+  lastPunchAt?: number;
 }
 
 interface LanRoomRecord {
@@ -73,6 +80,11 @@ interface LanRoomRecord {
   mirrorStates?: Record<TeamId, MirrorTeamState>;
   lastMirrorEmitAt: number;
   collectedMansionKeys: Set<string>;
+  partyEngine?: PartyMatchEngine | null;
+  partyTimer?: ReturnType<typeof setInterval> | null;
+  squidEngine?: SquidTournamentEngine | null;
+  squidTimer?: ReturnType<typeof setInterval> | null;
+  lastSquidStageId?: StageId | null;
   raceStartedAt: number | null;
   countdownEndsAt: number | null;
   countdownTimer: ReturnType<typeof setTimeout> | null;
@@ -212,12 +224,214 @@ export class LanServerCore {
         m.teamId = 'teamA';
         m.chainOrder = idx;
       });
+    } else if (stageDef.partyMode === 'team_war' || stageDef.partyMode === 'giant_soccer') {
+      members.forEach((m, idx) => {
+        m.teamId = idx % 2 === 0 ? 'teamA' : 'teamB';
+        m.chainOrder = Math.floor(idx / 2);
+      });
     } else {
       members.forEach((m, idx) => {
         m.teamId = null;
         m.chainOrder = idx;
       });
     }
+  }
+
+  private stopPartyLoop(room: LanRoomRecord): void {
+    if (room.partyTimer) {
+      clearInterval(room.partyTimer);
+      room.partyTimer = null;
+    }
+  }
+
+  private buildPartyParticipants(room: LanRoomRecord) {
+    return Array.from(room.players.values()).map((p) => ({
+      id: p.id,
+      name: p.name,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      teamId: p.teamId ?? null,
+      connected: p.connected,
+    }));
+  }
+
+  private finishPartyRoom(room: LanRoomRecord): void {
+    this.stopPartyLoop(room);
+    const ps = room.partyEngine?.state;
+    if (!ps) return;
+    room.phase = 'finished';
+    const members = Array.from(room.players.values());
+    const winners = new Set(ps.winnerPlayerIds);
+    const sorted = [...members].sort((a, b) => {
+      const wa = winners.has(a.id) ? 1 : 0;
+      const wb = winners.has(b.id) ? 1 : 0;
+      if (wa !== wb) return wb - wa;
+      return (ps.playerScores[b.id] ?? 0) - (ps.playerScores[a.id] ?? 0);
+    });
+    room.rankings = sorted.map((m, idx) => ({
+      id: m.id,
+      name: m.name,
+      appearance: m.appearance,
+      finishTimeMs: Math.max(1000, ps.durationMs - ps.timeRemainingMs),
+      rank: idx + 1,
+      teamId: m.teamId ?? null,
+    }));
+    this.broadcast(room, { type: 'room:party_state', partyState: room.partyEngine!.getSnapshot() });
+    this.broadcast(room, { type: 'room:rankings', rankings: room.rankings });
+    this.broadcast(room, { type: 'room:state', room: this.toRoomSnapshot(room) });
+  }
+
+  private startPartyLoop(room: LanRoomRecord): void {
+    this.stopPartyLoop(room);
+    const stageDef = getStageDef(room.stageId);
+    if (!stageDef.partyMode) {
+      room.partyEngine = null;
+      return;
+    }
+    this.assignTeams(room);
+    room.partyEngine = new PartyMatchEngine(
+      stageDef.partyMode,
+      this.buildPartyParticipants(room),
+      Date.now()
+    );
+    this.broadcast(room, { type: 'room:party_state', partyState: room.partyEngine.getSnapshot() });
+    room.partyTimer = setInterval(() => {
+      if (room.phase !== 'playing' || !room.partyEngine) {
+        this.stopPartyLoop(room);
+        return;
+      }
+      const res = room.partyEngine.step(this.buildPartyParticipants(room), Date.now());
+      this.broadcast(room, { type: 'room:party_state', partyState: room.partyEngine.getSnapshot() });
+      if (res.endedNow) {
+        this.finishPartyRoom(room);
+      }
+    }, 125);
+  }
+
+  private stopSquidLoop(room: LanRoomRecord): void {
+    if (room.squidTimer) {
+      clearInterval(room.squidTimer);
+      room.squidTimer = null;
+    }
+  }
+
+  private buildSquidParticipants(room: LanRoomRecord) {
+    return Array.from(room.players.values()).map((p) => ({
+      id: p.id,
+      name: p.name,
+      appearance: p.appearance,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      vx: p.vx,
+      vz: p.vz,
+      connected: p.connected,
+    }));
+  }
+
+  private repositionPlayersForCurrentStage(room: LanRoomRecord): void {
+    const stage = getStageDef(room.stageId);
+    const members = Array.from(room.players.values());
+    const aliveById = new Map(
+      (room.squidEngine?.state.contestants ?? []).map((c) => [c.id, c])
+    );
+    members.forEach((member, slot) => {
+      const c = aliveById.get(member.id);
+      if (room.stageId === 'squid_tug_war' && c?.teamId) {
+        member.x = c.teamId === 'teamA' ? -9 - (slot % 3) * 1.4 : 9 + (slot % 3) * 1.4;
+        member.z = ((Math.floor(slot / 2) % 3) - 1) * 1.6;
+      } else if (room.stageId === 'squid_final') {
+        const ang = (slot / Math.max(1, members.length)) * Math.PI * 2;
+        member.x = Math.cos(ang) * 9;
+        member.z = Math.sin(ang) * 9;
+      } else {
+        const laneOffset = ((slot % 4) - 1.5) * 2.4;
+        const rowOffset = Math.floor(slot / 4) * 2.2;
+        member.x = laneOffset;
+        member.z = stage.startZ + rowOffset;
+      }
+      member.y = stage.startY;
+      member.rotY = 0;
+      member.vx = 0;
+      member.vy = 0;
+      member.vz = 0;
+      member.anim = 'idle';
+      member.progress = 0;
+      member.finished = false;
+      member.finishTimeMs = null;
+    });
+  }
+
+  private finishSquidTournament(room: LanRoomRecord): void {
+    this.stopSquidLoop(room);
+    const sq = room.squidEngine?.state;
+    if (!sq) return;
+    room.phase = 'finished';
+    const sorted = [...sq.contestants].sort((a, b) => {
+      if (a.alive !== b.alive) return a.alive ? -1 : 1;
+      if ((a.eliminatedRound ?? 99) !== (b.eliminatedRound ?? 99)) {
+        return (b.eliminatedRound ?? 99) - (a.eliminatedRound ?? 99);
+      }
+      return b.totalScore + b.finalScore - (a.totalScore + a.finalScore);
+    });
+    room.rankings = sorted.map((c, idx) => ({
+      id: c.id,
+      name: c.name,
+      appearance: c.appearance,
+      finishTimeMs: Math.max(1000, Date.now() - (room.raceStartedAt ?? Date.now())),
+      rank: idx + 1,
+      teamId: c.teamId ?? null,
+    }));
+    this.broadcast(room, { type: 'room:squid_state', squidState: room.squidEngine!.getSnapshot() });
+    this.broadcast(room, { type: 'room:rankings', rankings: room.rankings });
+    this.broadcast(room, { type: 'room:state', room: this.toRoomSnapshot(room) });
+  }
+
+  private startSquidTournament(room: LanRoomRecord, startAtRound = 0, singleRound = false): void {
+    this.stopPartyLoop(room);
+    room.partyEngine = null;
+    this.stopSquidLoop(room);
+    if (room.countdownTimer) {
+      clearTimeout(room.countdownTimer);
+      room.countdownTimer = null;
+    }
+
+    const now = Date.now();
+    room.squidEngine = new SquidTournamentEngine(this.buildSquidParticipants(room), now, {
+      practiceMode: false,
+      startAtRound,
+      singleRound,
+    });
+    room.stageId = room.squidEngine.state.stageId;
+    room.lastSquidStageId = room.stageId;
+    room.phase = 'playing';
+    room.raceStartedAt = now;
+    room.countdownEndsAt = null;
+    room.rankings = [];
+    this.repositionPlayersForCurrentStage(room);
+
+    this.broadcast(room, { type: 'room:state', room: this.toRoomSnapshot(room) });
+    this.broadcast(room, { type: 'room:squid_state', squidState: room.squidEngine.getSnapshot() });
+
+    room.squidTimer = setInterval(() => {
+      if (room.phase !== 'playing' || !room.squidEngine) {
+        this.stopSquidLoop(room);
+        return;
+      }
+      const res = room.squidEngine.step(this.buildSquidParticipants(room), Date.now());
+      const nextStage = room.squidEngine.state.stageId;
+      if (nextStage !== room.lastSquidStageId) {
+        room.stageId = nextStage;
+        room.lastSquidStageId = nextStage;
+        this.repositionPlayersForCurrentStage(room);
+        this.broadcast(room, { type: 'room:state', room: this.toRoomSnapshot(room) });
+      }
+      this.broadcast(room, { type: 'room:squid_state', squidState: room.squidEngine.getSnapshot() });
+      if (res.tournamentEnded) {
+        this.finishSquidTournament(room);
+      }
+    }, 125);
   }
 
   private computeMirrorStates(room: LanRoomRecord): Record<TeamId, MirrorTeamState> | undefined {
@@ -347,6 +561,8 @@ export class LanServerCore {
       rankings: room.rankings,
       teamResults: stageDef.teamMode ? this.computeTeamResults(room) : undefined,
       mirrorStates: room.mirrorStates,
+      partyState: room.partyEngine ? room.partyEngine.getSnapshot() : null,
+      squidState: room.squidEngine ? room.squidEngine.getSnapshot() : null,
       raceStartedAt: room.raceStartedAt,
       countdownEndsAt: room.countdownEndsAt,
       serverTimeMs: Date.now(),
@@ -370,6 +586,8 @@ export class LanServerCore {
     room.players.delete(player.id);
     if (room.players.size === 0) {
       if (room.countdownTimer) clearTimeout(room.countdownTimer);
+      this.stopPartyLoop(room);
+      this.stopSquidLoop(room);
       this.rooms.delete(code);
       return;
     }
@@ -691,6 +909,16 @@ export class LanServerCore {
           }
         }
 
+        if (isSquidStageId(room.stageId)) {
+          if (room.stageId === 'squid_dorm') {
+            this.startSquidTournament(room, 0, false);
+          } else {
+            const idx = SQUID_ROUNDS.findIndex((r) => r.stageId === room.stageId);
+            this.startSquidTournament(room, idx >= 0 ? idx : 0, true);
+          }
+          return;
+        }
+
         if (room.countdownTimer) clearTimeout(room.countdownTimer);
         this.resetPlayersForStart(room);
 
@@ -720,6 +948,7 @@ export class LanServerCore {
             raceStartedAt: room.raceStartedAt ?? startNow,
             serverTimeMs: startNow,
           });
+          this.startPartyLoop(room);
           this.broadcast(room, { type: 'room:state', room: this.toRoomSnapshot(room) });
         }, COUNTDOWN_MS);
         break;
@@ -732,6 +961,14 @@ export class LanServerCore {
         if (room.countdownTimer) {
           clearTimeout(room.countdownTimer);
           room.countdownTimer = null;
+        }
+        this.stopPartyLoop(room);
+        this.stopSquidLoop(room);
+        room.partyEngine = null;
+        if (room.squidEngine) {
+          room.stageId = 'squid_dorm';
+          room.squidEngine = null;
+          room.lastSquidStageId = null;
         }
         room.phase = 'lobby';
         room.raceStartedAt = null;
@@ -809,6 +1046,7 @@ export class LanServerCore {
         const room = this.rooms.get(player.roomCode);
         if (!room || player.finished) return;
         if (room.phase !== 'playing' && room.phase !== 'countdown') return;
+        if (room.squidEngine || isSquidStageId(room.stageId)) return;
 
         const elapsed = room.raceStartedAt
           ? Math.max(0, Date.now() - room.raceStartedAt)
@@ -890,6 +1128,105 @@ export class LanServerCore {
         });
         break;
       }
+
+      case 'player:punch': {
+        if (!player.roomCode) return;
+        const room = this.rooms.get(player.roomCode);
+        if (!room || room.phase !== 'playing') return;
+        if (
+          room.squidEngine &&
+          room.squidEngine.state.roundId !== 'final_arena'
+        ) {
+          return;
+        }
+        if (
+          room.stageId === 'squid_dorm' ||
+          room.stageId === 'squid_red_green' ||
+          room.stageId === 'squid_candy' ||
+          room.stageId === 'squid_tug_war' ||
+          room.stageId === 'squid_marbles' ||
+          room.stageId === 'squid_glass_bridge'
+        ) {
+          return;
+        }
+        const now = Date.now();
+        if (now - (player.lastPunchAt ?? 0) < 520) return;
+        player.lastPunchAt = now;
+        const dirX = clamp(finiteNumber(msg.dirX, 0), -1.2, 1.2);
+        const dirZ = clamp(finiteNumber(msg.dirZ, -1), -1.2, 1.2);
+        const dLen = Math.hypot(dirX, dirZ) || 1;
+        player.anim = 'punch';
+        this.broadcast(
+          room,
+          {
+            type: 'room:player_punch',
+            playerId: player.id,
+            x: player.x,
+            y: player.y,
+            z: player.z,
+            dirX: dirX / dLen,
+            dirZ: dirZ / dLen,
+          },
+          player.id
+        );
+        break;
+      }
+
+      case 'party:action': {
+        if (!player.roomCode) return;
+        const room = this.rooms.get(player.roomCode);
+        if (!room || room.phase !== 'playing' || !room.partyEngine) return;
+        const { type: _t, ...payload } = msg as { type: 'party:action' } & PartyActionPayload;
+        void _t;
+        const changed = room.partyEngine.handleAction(
+          player.id,
+          payload,
+          this.buildPartyParticipants(room),
+          Date.now()
+        );
+        if (changed) {
+          this.broadcast(room, { type: 'room:party_state', partyState: room.partyEngine.getSnapshot() });
+          if (room.partyEngine.state.ended) {
+            this.finishPartyRoom(room);
+          }
+        }
+        break;
+      }
+
+      case 'squid:start': {
+        if (!player.roomCode) return;
+        const room = this.rooms.get(player.roomCode);
+        if (!room || room.hostId !== player.id) return;
+        if (room.phase === 'playing' && room.squidEngine) return;
+        const startAtRound =
+          typeof msg.startAtRound === 'number' && Number.isFinite(msg.startAtRound)
+            ? clamp(Math.floor(msg.startAtRound), 0, SQUID_ROUNDS.length - 1)
+            : 0;
+        this.startSquidTournament(room, startAtRound, Boolean(msg.singleRound));
+        break;
+      }
+
+      case 'squid:action': {
+        if (!player.roomCode) return;
+        const room = this.rooms.get(player.roomCode);
+        if (!room || room.phase !== 'playing' || !room.squidEngine) return;
+        const { type: _t, ...payload } = msg as { type: 'squid:action' } & SquidActionPayload;
+        void _t;
+        const changed = room.squidEngine.handleAction(
+          player.id,
+          payload,
+          this.buildSquidParticipants(room),
+          room.hostId === player.id,
+          Date.now()
+        );
+        if (changed) {
+          this.broadcast(room, { type: 'room:squid_state', squidState: room.squidEngine.getSnapshot() });
+          if (room.squidEngine.state.phase === 'champion') {
+            this.finishSquidTournament(room);
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -926,6 +1263,8 @@ export class LanServerCore {
         clearTimeout(room.countdownTimer);
         room.countdownTimer = null;
       }
+      this.stopPartyLoop(room);
+      this.stopSquidLoop(room);
     }
     for (const player of this.players.values()) {
       if (player.disconnectTimer) {

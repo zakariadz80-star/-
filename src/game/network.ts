@@ -13,6 +13,8 @@ import type {
 } from './types.ts';
 import type { ChallengeMode, DifficultyId, StageId } from './stages.ts';
 import type { LanHostController } from './lanBridge.ts';
+import type { PartyActionPayload, PartyMatchState } from './partyTypes.ts';
+import type { SquidActionPayload, SquidTournamentState } from './squidTypes.ts';
 
 const ONLINE_TOKEN_STORAGE_KEY = 'qafzat_alabtal_ws_token';
 const LAN_TOKEN_STORAGE_KEY = 'qafzat_alabtal_lan_token';
@@ -39,6 +41,16 @@ export interface NetworkCallbacks {
     targetPlayerCount: number
   ) => void;
   onRaceStart?: (raceStartedAt: number) => void;
+  onPartyState?: (partyState: PartyMatchState) => void;
+  onSquidState?: (squidState: SquidTournamentState) => void;
+  onPlayerPunch?: (
+    playerId: string,
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number
+  ) => void;
   onRankings?: (rankings: RoomRankingEntry[], teamResults?: TeamResultEntry[]) => void;
   onConnectionState?: (state: ConnectionState) => void;
 }
@@ -373,6 +385,22 @@ export class MultiplayerClient {
         this.syncClock(msg.serverTimeMs);
         this.callbacks.onRaceStart?.(msg.raceStartedAt);
         break;
+      case 'room:party_state':
+        this.callbacks.onPartyState?.(msg.partyState);
+        break;
+      case 'room:squid_state':
+        this.callbacks.onSquidState?.(msg.squidState);
+        break;
+      case 'room:player_punch':
+        this.callbacks.onPlayerPunch?.(
+          msg.playerId,
+          msg.x,
+          msg.y,
+          msg.z,
+          msg.dirX,
+          msg.dirZ
+        );
+        break;
       case 'room:rankings':
         this.callbacks.onRankings?.(msg.rankings, msg.teamResults);
         break;
@@ -490,6 +518,25 @@ export class MultiplayerClient {
   public sendMansionKey(keyId: string): void {
     if (!this.isConnected()) return;
     this.send({ type: 'mansion:key', keyId });
+  }
+
+  public sendPunch(dirX: number, dirZ: number): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'player:punch', dirX, dirZ });
+  }
+
+  public sendPartyAction(payload: PartyActionPayload): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'party:action', ...payload });
+  }
+
+  public startSquidTournament(startAtRound = 0, singleRound = false): void {
+    this.send({ type: 'squid:start', startAtRound, singleRound });
+  }
+
+  public sendSquidAction(payload: SquidActionPayload): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'squid:action', ...payload });
   }
 
   public dispose(): void {

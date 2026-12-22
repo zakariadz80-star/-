@@ -102,9 +102,37 @@ export function buildIceRace(
   });
   ctx.addBonusCoin(-3.6, 2.6, -112);
 
+  // Checkpoint 3
+  ctx.addDeck('cp3_ice', 0, 1.5, -152, 15.2, 10, 1.5, mats.deckRoyal, mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 1.5, -152, 13.4, mats.emerald, 1.5);
+
+  // Extended Frozen Canyon: Slippery Dual Snowball Lanes + Turntable + Secret Ice Arch
+  ctx.addDeck('ice_canyon_1', 0, 1.6, -172, 14.8, 24, 1.5, mats.deckIce, mats.cyan, { isIce: true });
+  for (let i = 0; i < 4; i++) {
+    const z = -163 - i * 6.2;
+    const fromLeft = i % 2 === 0;
+    ctx.addRollingBall({
+      startX: fromLeft ? -11.5 : 11.5,
+      startY: 1.6,
+      startZ: z,
+      endX: fromLeft ? 11.5 : -11.5,
+      endY: 1.6,
+      endZ: z,
+      radius: 1.55,
+      speed: 0.46 + i * 0.04,
+      phase: i * 0.3,
+      colorHex: 0xe0f2fe,
+    });
+  }
+  ctx.addDeck('ice_secret_wing', 10.6, 1.9, -172, 3.0, 7.5, 1.1, mats.deckIce, mats.gold, { isIce: true });
+  ctx.addBonusCoin(10.6, 3.7, -172);
+
+  ctx.addTurntable('tt_ice_end', 0, 1.9, -193, 8.6, 0.85, mats.deckIce);
+  ctx.addSweeper({ y: 2.95, z: -193, radius: 7.4, speed: -1.85, startAngle: 0.2 });
+
   // Finish Plaza
-  ctx.addDeck('finish_plaza', 0, 1.5, -154, 16, 16, 1.8, mats.finishDeck, mats.cyan, { addRails: true });
-  ctx.addArch(0, def.finishZ, 1.5, 14.6, 7.2, mats.gold, true);
+  ctx.addDeck('finish_plaza', 0, 2.2, -214, 17, 18, 1.8, mats.finishDeck, mats.cyan, { addRails: true });
+  ctx.addArch(0, def.finishZ, 2.2, 15.2, 7.6, mats.gold, true);
 
   // Glacial peaks framing wide 16:9 view
   ctx.addClouds(
@@ -142,13 +170,13 @@ export function buildVolcanoFire(
   const { mats } = ctx;
 
   // Animated glowing magma ocean underneath the whole stage
-  const lavaGeo = ctx.trackGeo(new THREE.PlaneGeometry(180, 260));
+  const lavaGeo = ctx.trackGeo(new THREE.PlaneGeometry(240, 340));
   const lavaMat = ctx.trackMat(
     new THREE.MeshBasicMaterial({ map: textures.magmaSea })
   );
   const lavaPlane = new THREE.Mesh(lavaGeo, lavaMat);
   lavaPlane.rotation.x = -Math.PI / 2;
-  lavaPlane.position.set(0, -5.8, -78);
+  lavaPlane.position.set(0, -5.8, -110);
   ctx.group.add(lavaPlane);
   ctx.animCallbacks.push((time) => {
     textures.magmaSea.offset.x = (time * 0.03) % 1;
@@ -225,9 +253,29 @@ export function buildVolcanoFire(
   ctx.addFireColumn({ x: 0, groundY: 1.9, z: -137, radius: 1.7, height: 6.2, period: 3.8, phase: 0.8 });
   ctx.addBonusCoin(0, 3.6, -129);
 
+  // Checkpoint 3
+  ctx.addDeck('cp3_volc', 0, 2.2, -150, 15.4, 10, 1.8, mats.deckBasalt, mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 2.2, -150, 13.6, mats.emerald, 2.2);
+
+  // Extended Caldera Gauntlet: Twin Meteors + Sweeping Magma Bar + Secret Obsidian Ledge
+  ctx.addDeck('caldera_end', 0, 2.5, -172, 15.2, 26, 1.8, mats.deckBasalt, mats.orange);
+  ctx.addSweeper({ y: 3.55, z: -166, radius: 6.4, speed: 1.95, startAngle: 0 });
+  ctx.addFireColumn({ x: -4.2, groundY: 2.5, z: -175, radius: 1.65, height: 6.4, period: 3.5, phase: 0 });
+  ctx.addFireColumn({ x: 4.2, groundY: 2.5, z: -175, radius: 1.65, height: 6.4, period: 3.5, phase: 1.6 });
+  ctx.addMeteor({ x: 0, groundY: 2.5, z: -181, radius: 1.9, period: 3.3, phase: 0.9 });
+  ctx.addDeck('volc_secret', -10.8, 2.8, -172, 3.0, 6.2, 1.1, mats.deckBasalt, mats.gold);
+  ctx.addBonusCoin(-10.8, 4.6, -172);
+
+  ctx.addDeck('volc_iron_fin', 0, 2.7, -193, 8.2, 7.6, 1.2, mats.steel, mats.gold, {
+    moveAxis: 'x',
+    moveAmp: 4.4,
+    moveSpeed: 1.55,
+    movePhase: 0,
+  });
+
   // Finish Plaza
-  ctx.addDeck('finish_plaza', 0, 2.2, -152, 16.4, 18, 2.0, mats.finishDeck, mats.gold, { addRails: true });
-  ctx.addArch(0, def.finishZ, 2.2, 14.8, 7.2, mats.gold, true);
+  ctx.addDeck('finish_plaza', 0, 3.0, -214, 17.6, 18, 2.0, mats.finishDeck, mats.gold, { addRails: true });
+  ctx.addArch(0, def.finishZ, 3.0, 15.6, 7.6, mats.gold, true);
 
   // Volcanic rock spires framing arena
   ctx.addBackdropIslands(0x271212, 0x9a3412, [
@@ -258,11 +306,11 @@ export function buildHeroesTower(
   const { mats } = ctx;
 
   // Central monumental tower core pillar (visual landmark!)
-  const coreGeo = ctx.trackGeo(new THREE.CylinderGeometry(5.2, 6.2, 46, 16));
+  const coreGeo = ctx.trackGeo(new THREE.CylinderGeometry(5.2, 6.2, 58, 16));
   const coreMesh = new THREE.Mesh(coreGeo, mats.navy);
-  coreMesh.position.set(0, 17, 0);
+  coreMesh.position.set(0, 22, 0);
   ctx.group.add(coreMesh);
-  for (let h = 4; h <= 34; h += 6) {
+  for (let h = 4; h <= 44; h += 6) {
     const band = new THREE.Mesh(ctx.trackGeo(new THREE.TorusGeometry(5.55, 0.24, 8, 24)), mats.gold);
     band.rotation.x = Math.PI / 2;
     band.position.set(0, h, 0);
@@ -355,9 +403,39 @@ export function buildHeroesTower(
   });
   ctx.addBonusCoin(-8.8, 34.8, -10.5);
 
-  // GRAND SUMMIT CROWN PLATFORM (y=36)
-  ctx.addDeck('summit', 0, 36.0, 0, 13.6, 13.6, 2.0, mats.finishDeck, mats.gold, { addRails: true });
-  ctx.addArch(0, 0, 36.0, 11.6, 6.8, mats.gold, true);
+  // Checkpoint 3 Floor (y=36)
+  ctx.addDeck('cp3_floor', -11.8, 36.0, -1.5, 8.2, 9.0, 1.4, mats.deckRoyal, mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, -11.8, 36.0, -1.5, 7.0, mats.emerald, 34.6);
+
+  // Extended Upper Sky Spiral: y=36 -> y=46!
+  ctx.addDeck('step_8', -10.2, 38.4, 8.2, 6.2, 5.8, 1.2, mats.deckViolet, mats.orange);
+  ctx.addDeck('elev_5', -1.5, 41.2, 12.2, 6.2, 5.8, 1.1, mats.deckRoyal, mats.cyan, {
+    moveAxis: 'y',
+    moveAmp: 2.8,
+    moveSpeed: 1.5,
+    movePhase: 0.2,
+  });
+  ctx.addDeck('step_9', 8.8, 43.8, 8.5, 6.2, 5.6, 1.2, mats.deckViolet, mats.coral);
+  ctx.addPendulum({
+    x: 8.8,
+    z: 8.5,
+    pivotY: 51.0,
+    armLength: 5.7,
+    maxAngle: 0.9,
+    speed: 2.2,
+    phase: 0.4,
+    withFrame: false,
+    axis: 'z',
+  });
+  ctx.addDeck('bounce_summit_hi', 8.8, 44.05, 5.6, 3.8, 2.6, 0.35, mats.bounce, mats.gold, {
+    isBounce: true,
+    bounceVelocity: 14.5,
+  });
+  ctx.addBonusCoin(8.8, 45.8, 10.6);
+
+  // GRAND SUMMIT CROWN PLATFORM (y=46)
+  ctx.addDeck('summit', 0, 46.0, 0, 14.4, 14.4, 2.0, mats.finishDeck, mats.gold, { addRails: true });
+  ctx.addArch(0, 0, 46.0, 12.4, 7.4, mats.gold, true);
 
   ctx.addClouds([
     [-26, 8, -14, 1.5],

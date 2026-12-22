@@ -1,10 +1,81 @@
 import type { ChallengeMode, DifficultyId, StageId } from './stages.ts';
+import type { PartyActionPayload, PartyMatchState } from './partyTypes.ts';
+import type { SquidActionPayload, SquidTournamentState } from './squidTypes.ts';
 
 export type GameScreen = 'menu' | 'lobby' | 'countdown' | 'playing' | 'paused' | 'finished';
 
-export type CharacterOutfit = 'classic' | 'vest' | 'jersey' | 'armor' | 'scarf';
+export type CharacterOutfit =
+  | 'classic'
+  | 'vest'
+  | 'jersey'
+  | 'armor'
+  | 'scarf'
+  | 'knight'
+  | 'ninja'
+  | 'astronaut'
+  | 'pirate'
+  | 'champion';
 
-export type CharacterAccessory = 'none' | 'crest' | 'crown' | 'headset' | 'visor' | 'wings';
+export type CharacterAccessory =
+  | 'none'
+  | 'crest'
+  | 'crown'
+  | 'headset'
+  | 'visor'
+  | 'wings'
+  | 'halo'
+  | 'cape';
+
+export type CharacterHat =
+  | 'none'
+  | 'cap'
+  | 'wizard'
+  | 'pirate_hat'
+  | 'viking'
+  | 'party_hat'
+  | 'bunny_ears';
+
+export type CharacterGlasses =
+  | 'none'
+  | 'shades'
+  | 'cyber'
+  | 'round_gold'
+  | 'star_shades'
+  | 'mask_hero';
+
+export type CharacterShoeStyle =
+  | 'classic'
+  | 'turbo'
+  | 'boots'
+  | 'golden'
+  | 'spring';
+
+export type ItemRarity = 'common' | 'rare' | 'legendary';
+
+export type CharacterMask =
+  | 'none'
+  | 'hero_mask'
+  | 'ninja_mask'
+  | 'fox_mask'
+  | 'robot_mask'
+  | 'party_mask'
+  | 'dragon_gold';
+
+export type CharacterVictoryPose =
+  | 'champion_cheer'
+  | 'crown_salute'
+  | 'super_stance'
+  | 'victory_spin'
+  | 'crowd_wave'
+  | 'golden_ascend';
+
+export type CharacterEmote =
+  | 'victory_hop'
+  | 'wave'
+  | 'spin_dance'
+  | 'muscle_flex'
+  | 'robot'
+  | 'clap';
 
 export type PlayerAnimState =
   | 'idle'
@@ -18,8 +89,10 @@ export type PlayerAnimState =
   | 'slide'
   | 'roll'
   | 'dash'
+  | 'punch'
   | 'stumble'
   | 'knockback'
+  | 'emote'
   | 'victory';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
@@ -38,62 +111,104 @@ export interface CharacterAppearance {
   colorId: string;
   outfit: CharacterOutfit;
   accessory: CharacterAccessory;
+  hat?: CharacterHat;
+  mask?: CharacterMask;
+  glasses?: CharacterGlasses;
+  shoeStyle?: CharacterShoeStyle;
+  emote?: CharacterEmote;
+  victoryPose?: CharacterVictoryPose;
 }
 
 export const CHARACTER_COLORS: CharacterColorPreset[] = [
   {
     id: 'royal',
     nameAr: 'ملكي',
-    primaryColor: '#1e40af',
-    secondaryColor: '#f97316',
-    trimColor: '#f59e0b',
+    primaryColor: '#2563eb',
+    secondaryColor: '#ff7a18',
+    trimColor: '#ffd166',
     shoeColor: '#0f172a',
     eyeGlowColor: '#fff7ed',
   },
   {
     id: 'violet',
     nameAr: 'بنفسجي',
-    primaryColor: '#5b21b6',
-    secondaryColor: '#fb7185',
-    trimColor: '#fbbf24',
-    shoeColor: '#1e1b4b',
+    primaryColor: '#7c3aed',
+    secondaryColor: '#ff5c8a',
+    trimColor: '#fde047',
+    shoeColor: '#2e1065',
     eyeGlowColor: '#f5f3ff',
   },
   {
     id: 'orange',
     nameAr: 'برتقالي',
-    primaryColor: '#ea580c',
-    secondaryColor: '#1e3a8a',
-    trimColor: '#fde047',
-    shoeColor: '#172554',
+    primaryColor: '#ff6b00',
+    secondaryColor: '#0ea5e9',
+    trimColor: '#fef08a',
+    shoeColor: '#1e3a8a',
     eyeGlowColor: '#fffbeb',
   },
   {
     id: 'coral',
     nameAr: 'مرجاني',
-    primaryColor: '#be123c',
-    secondaryColor: '#10b981',
-    trimColor: '#fbbf24',
+    primaryColor: '#ff3b6b',
+    secondaryColor: '#00d2a0',
+    trimColor: '#ffd166',
     shoeColor: '#1f2937',
     eyeGlowColor: '#fff1f2',
   },
   {
     id: 'emerald',
     nameAr: 'زمردي',
-    primaryColor: '#047857',
-    secondaryColor: '#f59e0b',
-    trimColor: '#e2e8f0',
-    shoeColor: '#062c22',
+    primaryColor: '#10b981',
+    secondaryColor: '#fbbf24',
+    trimColor: '#f8fafc',
+    shoeColor: '#064e3b',
     eyeGlowColor: '#ecfdf5',
   },
   {
     id: 'obsidian',
     nameAr: 'ليلي',
     primaryColor: '#334155',
-    secondaryColor: '#f97316',
-    trimColor: '#e6a817',
+    secondaryColor: '#ff7a18',
+    trimColor: '#fbbf24',
     shoeColor: '#0b1120',
     eyeGlowColor: '#fde68a',
+  },
+  {
+    id: 'sky',
+    nameAr: 'سماوي',
+    primaryColor: '#06b6d4',
+    secondaryColor: '#f43f5e',
+    trimColor: '#ffffff',
+    shoeColor: '#0e7490',
+    eyeGlowColor: '#ecfeff',
+  },
+  {
+    id: 'sunny',
+    nameAr: 'شمسي',
+    primaryColor: '#facc15',
+    secondaryColor: '#ec4899',
+    trimColor: '#38bdf8',
+    shoeColor: '#854d0e',
+    eyeGlowColor: '#fefce8',
+  },
+  {
+    id: 'berry',
+    nameAr: 'توتي',
+    primaryColor: '#ec4899',
+    secondaryColor: '#38bdf8',
+    trimColor: '#fef08a',
+    shoeColor: '#831843',
+    eyeGlowColor: '#fdf2f8',
+  },
+  {
+    id: 'mint',
+    nameAr: 'نعناعي',
+    primaryColor: '#2dd4bf',
+    secondaryColor: '#8b5cf6',
+    trimColor: '#fef08a',
+    shoeColor: '#134e4a',
+    eyeGlowColor: '#f0fdfa',
   },
 ];
 
@@ -103,6 +218,11 @@ export const CHARACTER_OUTFITS: { id: CharacterOutfit; nameAr: string }[] = [
   { id: 'jersey', nameAr: 'قميص رياضي' },
   { id: 'armor', nameAr: 'درع خفيف' },
   { id: 'scarf', nameAr: 'وشاح سباق' },
+  { id: 'knight', nameAr: 'فارس' },
+  { id: 'ninja', nameAr: 'نينجا' },
+  { id: 'astronaut', nameAr: 'رائد فضاء' },
+  { id: 'pirate', nameAr: 'قرصان' },
+  { id: 'champion', nameAr: 'بدلة البطل' },
 ];
 
 export const CHARACTER_ACCESSORIES: { id: CharacterAccessory; nameAr: string }[] = [
@@ -112,6 +232,63 @@ export const CHARACTER_ACCESSORIES: { id: CharacterAccessory; nameAr: string }[]
   { id: 'headset', nameAr: 'سماعات' },
   { id: 'visor', nameAr: 'نظارة سرعة' },
   { id: 'wings', nameAr: 'أجنحة' },
+  { id: 'halo', nameAr: 'هالة مضيئة' },
+  { id: 'cape', nameAr: 'عباءة الأبطال' },
+];
+
+export const CHARACTER_HATS: { id: CharacterHat; nameAr: string }[] = [
+  { id: 'none', nameAr: 'بدون' },
+  { id: 'cap', nameAr: 'قبعة رياضية' },
+  { id: 'party_hat', nameAr: 'قبعة احتفال' },
+  { id: 'pirate_hat', nameAr: 'قبعة قرصان' },
+  { id: 'wizard', nameAr: 'قبعة ساحر' },
+  { id: 'viking', nameAr: 'خوذة فايكنغ' },
+  { id: 'bunny_ears', nameAr: 'أذنا أرنب' },
+];
+
+export const CHARACTER_MASKS: { id: CharacterMask; nameAr: string }[] = [
+  { id: 'none', nameAr: 'بدون' },
+  { id: 'hero_mask', nameAr: 'قناع البطل' },
+  { id: 'party_mask', nameAr: 'قناع الحفلة' },
+  { id: 'ninja_mask', nameAr: 'قناع النينجا' },
+  { id: 'fox_mask', nameAr: 'قناع الثعلب' },
+  { id: 'robot_mask', nameAr: 'قناع الروبوت' },
+  { id: 'dragon_gold', nameAr: 'قناع التنين الذهبي' },
+];
+
+export const CHARACTER_GLASSES: { id: CharacterGlasses; nameAr: string }[] = [
+  { id: 'none', nameAr: 'بدون' },
+  { id: 'shades', nameAr: 'نظارة شمسية' },
+  { id: 'round_gold', nameAr: 'ذهبية دائرية' },
+  { id: 'cyber', nameAr: 'نظارة مستقبلية' },
+  { id: 'star_shades', nameAr: 'نظارة النجوم' },
+  { id: 'mask_hero', nameAr: 'نظارة بطولية' },
+];
+
+export const CHARACTER_SHOES: { id: CharacterShoeStyle; nameAr: string }[] = [
+  { id: 'classic', nameAr: 'كلاسيكي' },
+  { id: 'turbo', nameAr: 'حذاء تيربو' },
+  { id: 'boots', nameAr: 'جزمة مغامر' },
+  { id: 'golden', nameAr: 'حذاء ذهبي' },
+  { id: 'spring', nameAr: 'حذاء القفز' },
+];
+
+export const CHARACTER_EMOTES: { id: CharacterEmote; nameAr: string }[] = [
+  { id: 'victory_hop', nameAr: 'قفزة الحماس' },
+  { id: 'wave', nameAr: 'تحية ودية' },
+  { id: 'clap', nameAr: 'تصفيق حماسي' },
+  { id: 'muscle_flex', nameAr: 'استعراض القوة' },
+  { id: 'robot', nameAr: 'رقصة الروبوت' },
+  { id: 'spin_dance', nameAr: 'رقصة الدوران' },
+];
+
+export const CHARACTER_VICTORY_POSES: { id: CharacterVictoryPose; nameAr: string }[] = [
+  { id: 'champion_cheer', nameAr: 'احتفال البطل' },
+  { id: 'crowd_wave', nameAr: 'تحية الجمهور' },
+  { id: 'super_stance', nameAr: 'الوقفة الخارقة' },
+  { id: 'crown_salute', nameAr: 'تحية التاج' },
+  { id: 'victory_spin', nameAr: 'دوران التتويج' },
+  { id: 'golden_ascend', nameAr: 'صعود الأسطورة' },
 ];
 
 export function getColorPreset(id: string): CharacterColorPreset {
@@ -124,7 +301,17 @@ export function sanitizeAppearance(raw?: Partial<CharacterAppearance>): Characte
   const accessory = CHARACTER_ACCESSORIES.some((a) => a.id === raw?.accessory)
     ? raw!.accessory!
     : 'crest';
-  return { colorId, outfit, accessory };
+  const hat = CHARACTER_HATS.some((h) => h.id === raw?.hat) ? raw!.hat! : 'none';
+  const mask = CHARACTER_MASKS.some((m) => m.id === raw?.mask) ? raw!.mask! : 'none';
+  const glasses = CHARACTER_GLASSES.some((g) => g.id === raw?.glasses) ? raw!.glasses! : 'none';
+  const shoeStyle = CHARACTER_SHOES.some((s) => s.id === raw?.shoeStyle)
+    ? raw!.shoeStyle!
+    : 'classic';
+  const emote = CHARACTER_EMOTES.some((e) => e.id === raw?.emote) ? raw!.emote! : 'victory_hop';
+  const victoryPose = CHARACTER_VICTORY_POSES.some((v) => v.id === raw?.victoryPose)
+    ? raw!.victoryPose!
+    : 'champion_cheer';
+  return { colorId, outfit, accessory, hat, mask, glasses, shoeStyle, emote, victoryPose };
 }
 
 export type TeamId = 'teamA' | 'teamB';
@@ -200,6 +387,8 @@ export interface RoomSnapshot {
   rankings: RoomRankingEntry[];
   teamResults?: TeamResultEntry[];
   mirrorStates?: Record<TeamId, MirrorTeamState>;
+  partyState?: PartyMatchState | null;
+  squidState?: SquidTournamentState | null;
   raceStartedAt: number | null;
   countdownEndsAt: number | null;
   serverTimeMs: number;
@@ -215,6 +404,8 @@ export interface HudSnapshot {
   checkpointIndex: number;
   totalCheckpoints: number;
   dashCooldownRatio: number;
+  punchCooldownRatio?: number;
+  punchAllowed?: boolean;
   rank: number;
   totalPlayers: number;
   finishTimeMs: number | null;
@@ -236,9 +427,15 @@ export interface HudSnapshot {
   balloonPuffs?: number | null;
   mansionKeys?: number | null;
   mansionKeysTotal?: number | null;
+  mansionSwitches?: number | null;
+  mansionSwitchesTotal?: number | null;
+  mansionFloor?: number | null;
   mansionHidden?: boolean;
   monsterAlert?: boolean;
+  monsterChasing?: boolean;
 }
+
+export type AppLanguage = 'ar' | 'en';
 
 export interface GameSettings {
   muted: boolean;
@@ -246,6 +443,7 @@ export interface GameSettings {
   qualityPreset: QualityPreset;
   showTouchControls: boolean;
   cameraSensitivity: number;
+  language?: AppLanguage;
   playerName: string;
   appearance: CharacterAppearance;
   selectedStageId: StageId;
@@ -260,6 +458,7 @@ export interface ControlInputState {
   jumpHeld: boolean;
   jumpJustPressed: boolean;
   dashJustPressed: boolean;
+  punchJustPressed?: boolean;
   cameraYawDelta: number;
 }
 
@@ -304,7 +503,11 @@ export type ClientMessage =
     }
   | { type: 'player:finish'; finishTimeMs: number }
   | { type: 'balloon:puff'; dirX: number; dirZ: number; power: number }
-  | { type: 'mansion:key'; keyId: string };
+  | { type: 'mansion:key'; keyId: string }
+  | { type: 'player:punch'; dirX: number; dirZ: number }
+  | ({ type: 'party:action' } & PartyActionPayload)
+  | { type: 'squid:start'; startAtRound?: number; singleRound?: boolean }
+  | ({ type: 'squid:action' } & SquidActionPayload);
 
 // Server -> Client WebSocket Messages
 export type ServerMessage =
@@ -344,4 +547,15 @@ export type ServerMessage =
       serverTimeMs: number;
     }
   | { type: 'room:race_start'; raceStartedAt: number; serverTimeMs: number }
+  | { type: 'room:party_state'; partyState: PartyMatchState }
+  | { type: 'room:squid_state'; squidState: SquidTournamentState }
+  | {
+      type: 'room:player_punch';
+      playerId: string;
+      x: number;
+      y: number;
+      z: number;
+      dirX: number;
+      dirZ: number;
+    }
   | { type: 'room:rankings'; rankings: RoomRankingEntry[]; teamResults?: TeamResultEntry[] };

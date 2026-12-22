@@ -167,28 +167,46 @@ export function buildMirrorTeam(
     speed: 1.5 * diff.speedMult,
   });
 
+  // Checkpoint 3
+  ctx.addDeck('cp3_mir', 0, 2.0, -158, 20, 12, 1.5, ctx.mats.deckRoyal, ctx.mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 2.0, -158, 17, ctx.mats.emerald, 2.0);
+
+  // Extended Crystal Mirror Finale
+  ctx.addDeck('mir_ext_L', -4.4, 2.2, -174, 5.8, 18, 1.3, ctx.mats.deckIce, teamBlueMat);
+  ctx.addDeck('mir_ext_R', 4.4, 2.2, -174, 5.8, 18, 1.3, ctx.mats.deckIce, teamCoralMat);
+  ctx.addBonusCoin(0, 4.1, -174);
+  ctx.addDeck('mir_ext_osc', 0, 2.4, -191, 14.5, 11, 1.3, ctx.mats.deckViolet, ctx.mats.gold, {
+    moveAxis: 'x',
+    moveAmp: 2.0,
+    moveSpeed: 0.9 * diff.speedMult,
+  });
+  ctx.addSweeper({ x: 0, y: 3.25, z: -191, radius: 5.2, speed: 1.5 * diff.speedMult });
+
   // Grand Crystal Finish Deck
-  ctx.addDeck('finish_deck', 0, 2.0, -159, 21, 16, 1.8, ctx.mats.finishDeck, ctx.mats.gold, { addRails: true });
-  ctx.addArch(0, -158, 2.0, 17, 7.6, ctx.mats.gold, true);
+  ctx.addDeck('finish_deck', 0, 2.6, -212, 22, 18, 1.8, ctx.mats.finishDeck, ctx.mats.gold, { addRails: true });
+  ctx.addArch(0, -210, 2.6, 18, 8.0, ctx.mats.gold, true);
 
   ctx.addBackdropIslands(0x162b5c, 0x38bdf8, [
-    [-34, -8, -32, 8],
-    [36, -6, -68, 9],
-    [-38, -5, -118, 9.5],
-    [34, -7, -148, 8.5],
+    [-34, -4, -32, 1.35],
+    [36, -3, -68, 1.55],
+    [-38, -2, -118, 1.65],
+    [34, -4, -158, 1.45],
+    [-36, -3, -196, 1.5],
   ]);
   ctx.addBalloons([
     [-26, 14, -24],
     [28, 17, -56],
     [-28, 15, -96],
     [26, 18, -138],
+    [-26, 17, -182],
   ]);
   ctx.addClouds(
     [
-      [-28, -5, -20, 7],
-      [26, -6, -60, 8],
-      [-24, -4, -108, 8],
-      [28, -5, -152, 7.5],
+      [-28, 9, -20, 1.35],
+      [26, 11, -60, 1.5],
+      [-24, 12, -108, 1.55],
+      [28, 10, -152, 1.45],
+      [0, 15, -198, 1.75],
     ],
     0x7dd3fc
   );
@@ -209,7 +227,7 @@ export function buildChainTeam(
   const ctx = createLevelBuildContext(scene, textures, def, diff);
 
   // Glowing animated Magma Sea below the entire Foundry
-  const magmaGeo = ctx.trackGeo(new THREE.PlaneGeometry(180, 320, 1, 1));
+  const magmaGeo = ctx.trackGeo(new THREE.PlaneGeometry(240, 380, 1, 1));
   magmaGeo.rotateX(-Math.PI / 2);
   const magmaMat = ctx.trackMat(
     new THREE.MeshBasicMaterial({
@@ -218,7 +236,7 @@ export function buildChainTeam(
     })
   );
   const magmaMesh = new THREE.Mesh(magmaGeo, magmaMat);
-  magmaMesh.position.set(0, -7.2, -88);
+  magmaMesh.position.set(0, -7.2, -120);
   ctx.group.add(magmaMesh);
   ctx.animCallbacks.push((time) => {
     magmaMesh.position.y = -7.2 + Math.sin(time * 1.1) * 0.16;
@@ -348,16 +366,41 @@ export function buildChainTeam(
     moveSpeed: 0.95 * diff.speedMult,
   });
 
+  // Checkpoint 3
+  ctx.addDeck('cp3_chn', 0, 2.4, -168, 20, 12, 1.6, ctx.mats.deckBasalt, ctx.mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 2.4, -168, 17, ctx.mats.emerald, 2.4);
+
+  // Extended Iron Bridge Gauntlet
+  ctx.addDeck('chn_ext_1', 0, 2.6, -184, 14.5, 16, 1.4, ctx.mats.deckBasalt, ctx.mats.orange);
+  ctx.addFireColumn({ x: -4.0, groundY: 2.6, z: -184, radius: 1.3, height: 6.2, period: 3.6, phase: 0 });
+  ctx.addFireColumn({ x: 4.0, groundY: 2.6, z: -184, radius: 1.3, height: 6.2, period: 3.6, phase: 1.8 });
+  ctx.addBonusCoin(0, 4.4, -184);
+  ctx.addDeck('chn_ext_move', 0, 2.8, -201, 11.2, 8.6, 1.3, ctx.mats.deckBasalt, ctx.mats.gold, {
+    moveAxis: 'x',
+    moveAmp: 2.5,
+    moveSpeed: 0.9 * diff.speedMult,
+  });
+
   // Colossal Foundry Finish Gate
-  ctx.addDeck('finish_deck', 0, 2.4, -169, 22, 18, 2.0, ctx.mats.finishDeck, ctx.mats.gold, { addRails: true });
-  ctx.addArch(0, -168, 2.4, 18, 8.0, ctx.mats.gold, true);
+  ctx.addDeck('finish_deck', 0, 3.0, -224, 22, 18, 2.0, ctx.mats.finishDeck, ctx.mats.gold, { addRails: true });
+  ctx.addArch(0, -222, 3.0, 18, 8.2, ctx.mats.gold, true);
 
   ctx.addBackdropIslands(0x2a1414, 0xf97316, [
-    [-36, -5, -28, 8.5],
-    [34, -4, -64, 9.5],
-    [-38, -3, -108, 10],
-    [36, -5, -148, 9],
+    [-36, -3, -28, 1.45],
+    [34, -2, -64, 1.6],
+    [-38, -1, -108, 1.75],
+    [36, -3, -148, 1.55],
+    [-35, -2, -194, 1.6],
   ]);
+  ctx.addClouds(
+    [
+      [-28, 11, -34, 1.45],
+      [28, 13, -78, 1.55],
+      [-26, 12, -132, 1.5],
+      [26, 14, -188, 1.65],
+    ],
+    0x4b2a2a
+  );
 
   return ctx.finalize();
 }

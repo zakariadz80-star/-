@@ -198,8 +198,30 @@ export interface MansionKeyItem {
   collected: boolean;
 }
 
+export interface MansionWall {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+  depth: number;
+}
+
+export interface MansionSwitch {
+  id: string;
+  mesh: THREE.Group;
+  padMat: THREE.MeshStandardMaterial;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  activated: boolean;
+  labelAr: string;
+}
+
 export interface MansionHidingZone {
   x: number;
+  y: number;
   z: number;
   radius: number;
   labelAr: string;
@@ -209,19 +231,34 @@ export interface MansionMonster {
   mesh: THREE.Group;
   coneMesh: THREE.Mesh;
   coneMat: THREE.MeshBasicMaterial;
+  alertIcon?: THREE.Object3D;
+  leftLeg?: THREE.Object3D;
+  rightLeg?: THREE.Object3D;
+  leftArm?: THREE.Object3D;
+  rightArm?: THREE.Object3D;
   waypoints: [number, number][];
+  y: number;
+  homeX: number;
+  homeZ: number;
   speed: number;
+  chaseSpeed: number;
   sightDist: number;
   sightCos: number;
   x: number;
   z: number;
   yaw: number;
   alert: boolean;
+  aiState: 'patrol' | 'chase' | 'search' | 'return';
+  searchTimer: number;
+  lastSeenX: number;
+  lastSeenZ: number;
+  wpIdx: number;
 }
 
 export interface MansionDoor {
   id: string;
   x: number;
+  y: number;
   z: number;
   width: number;
   isTrap: boolean;
@@ -256,11 +293,38 @@ export interface StageLevel {
   slideSpikes?: SlideSpikeBand[];
   // Monster Mansion hooks
   mansionKeys?: MansionKeyItem[];
+  mansionSwitches?: MansionSwitch[];
+  mansionWalls?: MansionWall[];
   mansionHidingZones?: MansionHidingZone[];
   mansionMonsters?: MansionMonster[];
   mansionDoors?: MansionDoor[];
   collectMansionKeyById?: (keyId: string) => boolean;
+  activateMansionSwitchById?: (switchId: string) => boolean;
   unlockMansionExit?: () => void;
+  // Party Mode Arena hooks
+  partyZoneRing?: THREE.Mesh;
+  partyZonePillarMat?: THREE.MeshStandardMaterial;
+  partyLavaMesh?: THREE.Mesh;
+  partySoccerBall?: THREE.Group;
+  partyChestGroup?: THREE.Group;
+  partyHideSpots?: MansionHidingZone[];
+  partyWallBoxes?: MansionWall[];
+  // Squid Challenge Tournament Arena hooks
+  squidDollHead?: THREE.Object3D;
+  squidDollBody?: THREE.Object3D;
+  squidDollScanCone?: THREE.Mesh;
+  squidDollLaser?: THREE.Mesh;
+  squidSignalLightMat?: THREE.MeshStandardMaterial;
+  squidRopeGroup?: THREE.Group;
+  squidGlassPanels?: Array<{
+    rowIndex: number;
+    leftMesh: THREE.Mesh;
+    rightMesh: THREE.Mesh;
+    leftFrame?: THREE.Mesh;
+    rightFrame?: THREE.Mesh;
+  }>;
+  squidFinalZoneRing?: THREE.Mesh;
+  squidPiggyCoins?: THREE.Object3D;
   update: (time: number, dt: number) => void;
   queryGround: (px: number, py: number, pz: number, radius: number) => GroundHit | null;
   notifyPlatformStep: (plat: PlatformSurface) => void;

@@ -44,6 +44,8 @@ const CATEGORY_LABELS: Record<StageCategory, string> = {
   survival: 'بقاء',
   puzzle: 'ألغاز',
   team: 'جماعية',
+  party: 'نمط جديد',
+  squid: 'تحدي البقاء',
 };
 
 function formatShort(ms: number): string {
@@ -102,7 +104,7 @@ export function StageSelectModal({
                 المراحل والتحديات
               </h2>
               <p className="text-[11px] text-slate-300">
-                10 مراحل مميزة بصور كرتونية حية — اختر المرحلة ونوع التحدي
+                {STAGES.length} مرحلة مميزة بصور كرتونية حية — اختر المرحلة ونوع التحدي
               </p>
             </div>
           </div>
@@ -181,7 +183,9 @@ export function StageSelectModal({
                           </span>
                         ) : stage.teamMode ? (
                           <span className="text-[9.5px] font-bold text-sky-300 shrink-0">
-                            {stage.allowedPlayerCounts?.join('–') ?? 4}p
+                            {stage.minPlayers && stage.maxPlayers && stage.minPlayers !== stage.maxPlayers
+                              ? `${stage.minPlayers}–${stage.maxPlayers}p`
+                              : `${stage.maxPlayers ?? 4}p`}
                           </span>
                         ) : null}
                       </div>
@@ -297,12 +301,12 @@ export function StageSelectModal({
                     {activeStageDef.teamMode === 'mirror'
                       ? 'فريقان × لاعبين (4 لاعبين)'
                       : activeStageDef.teamMode === 'balloon'
-                      ? 'بالون مشترك (4 لاعبين)'
+                      ? 'بالون مشترك (2–8 لاعبين)'
                       : 'فريق السلسلة الحديدية:'}
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
-                  {(activeStageDef.allowedPlayerCounts ?? [4]).map((count) => {
+                <div className="flex items-center gap-1 flex-wrap">
+                  {[...(activeStageDef.allowedPlayerCounts ?? [4])].sort((a, b) => a - b).map((count) => {
                     const active = targetPlayers === count;
                     return (
                       <button
@@ -331,11 +335,11 @@ export function StageSelectModal({
             {activeStageDef.teamMode === 'mirror'
               ? 'ينطلق التحدي بعد انضمام 4 لاعبين عبر الإنترنت أو Hotspot'
               : activeStageDef.teamMode === 'balloon'
-              ? 'تحدٍ جماعي ممتع لـ 4 أبطال على بالون واحد (Online أو Hotspot)'
+              ? `تحدٍ جماعي ممتع لـ ${targetPlayers} أبطال على بالون واحد (Online أو Hotspot)`
               : activeStageDef.teamMode === 'chain'
               ? `ينطلق التحدي بعد اكتمال الفريق (${targetPlayers} لاعبين) عبر رمز الغرفة`
               : activeStageDef.alwaysTimed
-              ? `مؤقت إلزامي: ${timeLimit} ثانية للهروب وجمع 3 مفاتيح ذهبية`
+              ? `مؤقت إلزامي: ${timeLimit} ثانية للهروب وجمع 4 مفاتيح ذهبية`
               : mode === 'time_trial'
               ? `الوقت المحدد: ${timeLimit} ثانية (النجمة السرية +2 ث)`
               : mode === 'survival'

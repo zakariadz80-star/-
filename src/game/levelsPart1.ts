@@ -85,8 +85,30 @@ export function buildHammersHell(
     });
   }
 
-  ctx.addDeck('finish_plaza', 0, 3.6, -150, 16.4, 18, 1.8, mats.finishDeck, mats.gold, { addRails: true });
-  ctx.addArch(0, def.finishZ, 3.6, 14.8, 7.2, mats.gold, true);
+  ctx.addDeck('cp3_deck', 0, 3.6, -150, 15.6, 12, 1.6, mats.deckRoyal, mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 3.6, -150, 13.8, mats.emerald, 3.6);
+  ctx.addDeck('boost_cp3', 0, 3.68, -153, 5.2, 4.0, 0.2, mats.boost, mats.emerald, {
+    isBoost: true,
+    boostSpeed: 20.0,
+  });
+
+  // Extended Finale Zone: Twin Giant Turntables + Double Hammer Finale + Secret Side Bridge
+  ctx.addTurntable('tt_hh_1', -4.2, 3.8, -166, 6.2, 0.9, mats.deckViolet);
+  ctx.addTurntable('tt_hh_2', 4.2, 4.0, -178, 6.2, -1.0, mats.deckRoyal);
+  ctx.addDeck('hh_secret_lane', -11.5, 4.2, -172, 2.8, 12, 1.1, mats.deckViolet, mats.gold);
+  ctx.addBonusCoin(-11.5, 5.9, -172);
+
+  ctx.addDeck('final_gauntlet_hh', 0, 4.4, -193, 14.8, 19, 1.5, mats.deckRoyal, mats.coral, { addRails: true });
+  ctx.addPendulum({ z: -187, pivotY: 12.8, armLength: 6.75, speed: 2.4, phase: 0.2, maxAngle: 1.04 });
+  ctx.addPendulum({ z: -197, pivotY: 12.8, armLength: 6.75, speed: 2.65, phase: Math.PI, maxAngle: 1.06 });
+  ctx.addSweeper({ y: 5.45, z: -192, radius: 6.1, speed: 2.1, startAngle: 0.4 });
+  ctx.addDeck('bounce_hh_fin', 0, 4.58, -201.5, 5.2, 2.4, 0.36, mats.bounce, mats.gold, {
+    isBounce: true,
+    bounceVelocity: 13.8,
+  });
+
+  ctx.addDeck('finish_plaza', 0, 4.8, -216, 17.6, 18, 1.8, mats.finishDeck, mats.gold, { addRails: true });
+  ctx.addArch(0, def.finishZ, 4.8, 15.6, 7.6, mats.gold, true);
 
   ctx.addClouds([
     [-25, 7, -18, 1.3],
@@ -214,9 +236,49 @@ export function buildFallingPath(
   }
   ctx.addBonusCoin(4.2, 3.3, -129.4);
 
+  // Safe Island 3 (Checkpoint 3)
+  ctx.addDeck('cp3_fp', 0, 2.0, -142, 14.2, 10, 1.5, mats.deckRoyal, mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 2.0, -142, 12.6, mats.emerald, 2.0);
+
+  // Extended Sky Hex Field + Moving Ferry + Double Bounce Finale!
+  for (let row = 0; row < 4; row++) {
+    for (let col = -1; col <= 1; col++) {
+      ctx.addDeck(
+        `vt_b_${row}_${col}`,
+        col * 4.2,
+        2.2 + row * 0.1,
+        -152 - row * 4.9,
+        3.8,
+        4.0,
+        0.9,
+        mats.deckViolet,
+        row % 2 === 0 ? mats.coral : mats.gold,
+        { isVanish: true, vanishDelay: 0.78, respawnDelay: 3.8 }
+      );
+    }
+  }
+  ctx.addBonusCoin(-4.2, 4.0, -162);
+
+  ctx.addDeck('fp_ferry_end', 0, 2.6, -176, 8.2, 7.2, 1.2, mats.deckRoyal, mats.gold, {
+    moveAxis: 'x',
+    moveAmp: 4.8,
+    moveSpeed: 1.55,
+    movePhase: 0,
+  });
+  ctx.addDeck('fp_secret_right', 10.6, 2.8, -176, 3.2, 6.2, 1.0, mats.deckViolet, mats.emerald);
+  ctx.addBonusCoin(10.6, 4.6, -176);
+
+  for (let i = 0; i < 3; i++) {
+    ctx.addDeck(`fp_end_v_${i}`, (i % 2 === 0 ? -2.2 : 2.2), 2.8, -186 - i * 5.0, 4.6, 4.2, 0.9, mats.deckViolet, mats.orange, {
+      isVanish: true,
+      vanishDelay: 0.76,
+      respawnDelay: 3.9,
+    });
+  }
+
   // Finish Plaza
-  ctx.addDeck('finish_plaza', 0, 2.0, -152, 16, 16, 1.8, mats.finishDeck, mats.gold, { addRails: true });
-  ctx.addArch(0, def.finishZ, 2.0, 14.4, 7.2, mats.gold, true);
+  ctx.addDeck('finish_plaza', 0, 3.0, -212, 17, 18, 1.8, mats.finishDeck, mats.gold, { addRails: true });
+  ctx.addArch(0, def.finishZ, 3.0, 15.2, 7.6, mats.gold, true);
 
   ctx.addClouds(
     [
@@ -313,9 +375,27 @@ export function buildCrazyVortex(
     boostSpeed: 19.0,
   });
 
+  // Checkpoint 3
+  ctx.addDeck('cp3_cv', 0, 1.8, -154, 15.6, 10, 1.5, mats.deckRoyal, mats.emerald, { addRails: true });
+  ctx.addCheckpoint(3, 0, 1.8, -154, 13.8, mats.emerald, 1.8);
+
+  // Extended Vortex Finale: Twin Cross-Wind Corridor + Rotating Mega Disk + Secret Coin Bridge
+  ctx.addDeck('wind_deck_2', 0, 2.0, -169, 14.5, 16, 1.5, mats.deckViolet, mats.cyan);
+  ctx.addFan({ x: 0, y: 2.0, z: -165, width: 14.5, length: 6.5, height: 4.5, forceX: -12.5, side: 1 });
+  ctx.addFan({ x: 0, y: 2.0, z: -173, width: 14.5, length: 6.5, height: 4.5, forceX: 12.5, side: -1 });
+  ctx.addBonusCoin(0, 3.8, -169);
+
+  ctx.addTurntable('tt_mega_cv', 0, 2.3, -189, 10.6, -0.92, mats.deckRoyal);
+  ctx.addSweeper({ y: 3.38, z: -189, radius: 9.2, speed: 2.1, startAngle: 0.7 });
+  ctx.addDeck('cv_boost_final', 0, 2.6, -203.5, 7.8, 7.2, 1.3, mats.boost, mats.emerald, {
+    isBoost: true,
+    boostSpeed: 20.5,
+  });
+  ctx.addBonusCoin(9.2, 4.1, -189);
+
   // Finish Plaza
-  ctx.addDeck('finish_plaza', 0, 1.8, -156, 16.4, 18, 1.8, mats.finishDeck, mats.gold, { addRails: true });
-  ctx.addArch(0, def.finishZ, 1.8, 14.8, 7.2, mats.gold, true);
+  ctx.addDeck('finish_plaza', 0, 2.8, -216, 17.6, 18, 1.8, mats.finishDeck, mats.gold, { addRails: true });
+  ctx.addArch(0, def.finishZ, 2.8, 15.6, 7.6, mats.gold, true);
 
   ctx.addClouds(
     [

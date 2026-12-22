@@ -18,6 +18,7 @@ import memoryColorsImg from '../assets/images/memory_colors_thumb_1797955774686.
 import buttonOrderImg from '../assets/images/button_order_thumb_1797955774465.jpg';
 import targetAimImg from '../assets/images/target_aim_thumb_1797955776446.jpg';
 import coopRelayImg from '../assets/images/coop_relay_thumb_1797955775324.jpg';
+import giantChaosImg from '../assets/images/giant_chaos_thumb_1797960110052.jpg';
 
 function svgToDataUri(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg.trim())}`;
@@ -483,6 +484,7 @@ export const STAGE_ART_MAP: Record<StageId, string> = {
   squid_buttons: buttonOrderImg,
   squid_aim: targetAimImg,
   squid_coop: coopRelayImg,
+  giant_chaos: giantChaosImg,
 };
 
 export function getStageArt(id: StageId): string {

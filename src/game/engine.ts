@@ -291,7 +291,7 @@ export class QafzatGameEngine {
     this.scene.fog = new THREE.Fog('#8fd3fe', 110, 320);
 
     // Wide 16:9 landscape camera showing more of the race track & surrounding hazards
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.25, 520);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.25, 780);
     this.camera.position.set(0, 8.2, 14.5);
 
     // Bright cheerful hemisphere fill + warm sun key + joyful rim light
@@ -2122,6 +2122,9 @@ export class QafzatGameEngine {
           this.audio.knockback();
           this.balloonWobble = 0.75;
           this.particles.spawnWaterSplash(this.px, this.py + 0.4, this.pz, 10);
+        } else if (this.stageId === 'giant_chaos') {
+          this.audio.cannonBoom();
+          this.particles.spawnBurst(this.px, this.py + 1.0, this.pz, 22, 0xf97316, 8.2, 0.26, 12, 0.56);
         } else {
           this.audio.knockback();
           this.particles.spawnBurst(this.px, this.py + 1.0, this.pz, 16, 0xf59e0b, 6.8, 0.24, 10, 0.5);
@@ -2777,6 +2780,15 @@ export class QafzatGameEngine {
           this.simTime += dt;
         }
         this.level.update(this.simTime, dt);
+        const worldAudio = this.level.consumeWorldAudioEvents?.(this.px, this.pz);
+        if (worldAudio && worldAudio.length > 0 && this.screen === 'playing') {
+          if (worldAudio.includes('cannon_boom')) {
+            this.audio.cannonBoom();
+            this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
+          } else if (worldAudio.includes('cannon_fire')) {
+            this.audio.cannonFire();
+          }
+        }
         this.updateWeather(dt);
         this.updatePlayer(dt);
         this.updateRemoteAvatars(dt);

@@ -30,6 +30,7 @@ import {
   buildSquidCoopArena,
   buildSquidMemoryArena,
 } from './levelsCannon.ts';
+import { buildGiantChaos } from './levelsGiantChaos.ts';
 
 export type { StageLevel } from './levelTypes.ts';
 
@@ -98,6 +99,8 @@ export function buildStageLevel(
       return buildSquidAimArena(scene, textures, difficulty);
     case 'squid_coop':
       return buildSquidCoopArena(scene, textures, difficulty);
+    case 'giant_chaos':
+      return buildGiantChaos(scene, textures, difficulty);
     case 'hammers_hell':
     default:
       return buildHammersHell(scene, textures, difficulty);

@@ -658,6 +658,27 @@ const STAGE_THEMES: Record<StageId, StageSceneryTheme> = {
     trackSpanZ: 70,
     seaY: -18,
   },
+  giant_chaos: {
+    mountainColor: 0x3b1f18,
+    mountainCapColor: 0x9a3412,
+    foliageColors: [0xd97706, 0xb91c1c, 0x57534e],
+    trunkColor: 0x291712,
+    seaColor: 0x7c2d12,
+    seaOpacity: 0.78,
+    seaEmissive: 0xea580c,
+    cloudColor: 0xfdba74,
+    flagColors: [0xf97316, 0xdc2626, 0xfacc15],
+    hasWaterfalls: false,
+    hasGrandstands: false,
+    hasPalms: false,
+    hasSnowCaps: false,
+    hasCrystals: false,
+    hasWindmills: false,
+    hasLavaGlow: true,
+    isMansion: false,
+    trackSpanZ: 560,
+    seaY: -22,
+  },
 };
 
 function makeSeededRand(seed: number): () => number {

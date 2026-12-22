@@ -28,7 +28,8 @@ export type StageId =
   | 'squid_memory'
   | 'squid_buttons'
   | 'squid_aim'
-  | 'squid_coop';
+  | 'squid_coop'
+  | 'giant_chaos';
 
 export type StageCategory = 'race' | 'survival' | 'puzzle' | 'team' | 'party' | 'squid';
 
@@ -1202,10 +1203,48 @@ const ALL_STAGE_DEFS: StageDefinition[] = [
     weather: 'stars',
     isSquidArena: true,
   },
+  {
+    id: 'giant_chaos',
+    order: 0,
+    category: 'race',
+    nameAr: 'طريق الجحيم العملاق',
+    shortDescAr: 'أضخم ماب في اللعبة (540م): 6 مناطق متدرجة — مدافع الحجارة، وادي الصخور، الجسور المتحركة، المطارق، البركان، والتحدي النهائي!',
+    howToPlayAr: 'تجاوز 6 مناطق متتابعة واستفد من نقاط الحفظ الـ 5. راوغ قذائف المدافع عبر الحلقات الحمراء، تفادَ الصخور المتدحرجة والأشواك والمطارق والكرة النارية، واعبر بوابة النهاية أولاً!',
+    accentColor: '#f97316',
+    secondaryColor: '#dc2626',
+    skyTop: '#2c1222',
+    fogColor: '#c25934',
+    fogNear: 120,
+    fogFar: 520,
+    hemiSky: 0xffd7ba,
+    hemiGround: 0x3b1512,
+    keyColor: 0xffe4b5,
+    keyIntensity: 2.25,
+    rimColor: 0xf97316,
+    finishType: 'z',
+    startZ: 2,
+    finishZ: -540,
+    startY: 0,
+    finishY: 10.5,
+    parTimeSec: 215,
+    boundsX: 34,
+    boundsZMin: -565,
+    boundsZMax: 18,
+    boundsYMin: -18,
+    boundsYMax: 42,
+    fallRespawnY: -12.5,
+    weather: 'embers',
+  },
 ];
 
 // Hide retired maps from all selectable menus/lists without deleting shared systems
-const HIDDEN_STAGE_IDS = new Set<StageId>(['monster_mansion', 'treasure_hunt']);
+const HIDDEN_STAGE_IDS = new Set<StageId>([
+  'monster_mansion',
+  'treasure_hunt',
+  'team_war',
+  'floor_is_lava',
+  'monster_hide_seek',
+]);
 export const STAGES: StageDefinition[] = ALL_STAGE_DEFS.filter((s) => !HIDDEN_STAGE_IDS.has(s.id));
 
 export function getStageDef(id?: string): StageDefinition {

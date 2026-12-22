@@ -334,5 +334,6 @@ export interface StageLevel {
   activateCheckpoint: (index: number) => void;
   resetDynamicState: () => void;
   getWeatherVisibilityFactor: (time: number) => number;
+  consumeWorldAudioEvents?: (px?: number, pz?: number) => Array<'cannon_fire' | 'cannon_boom'>;
   dispose: () => void;
 }

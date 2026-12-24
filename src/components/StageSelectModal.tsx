@@ -46,6 +46,7 @@ const CATEGORY_LABELS: Record<StageCategory, string> = {
   team: 'جماعية',
   party: 'نمط جديد',
   squid: 'تحدي البقاء',
+  balloon: 'لا تفجّر البالون',
 };
 
 function formatShort(ms: number): string {
@@ -94,8 +95,8 @@ export function StageSelectModal({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/90 p-2 sm:p-3">
-      <div className="panel-arena w-full max-w-6xl rounded-3xl p-3 sm:p-4 text-right h-[95%] flex flex-col overflow-hidden">
+    <div className="modal-backdrop absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/90 p-2 sm:p-3">
+      <div className="panel-arena modal-card w-full max-w-6xl rounded-3xl p-2.5 sm:p-4 text-right h-[95%] flex flex-col overflow-hidden">
         {/* Header + Category Filter Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-700/80 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -141,7 +142,7 @@ export function StageSelectModal({
         {/* Main 2-Column Landscape Split: Thumbnail Grid + Large Live Preview */}
         <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-3 overflow-hidden">
           {/* Right (RTL): Scrollable Stage Thumbnails */}
-          <div className="md:col-span-7 overflow-y-auto pl-1 pr-0.5">
+          <div className="md:col-span-7 menu-scroll min-h-0 pl-1 pr-0.5">
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 gap-2">
               {filteredStages.map((stage) => {
                 const active = stageId === stage.id;
@@ -197,7 +198,7 @@ export function StageSelectModal({
           </div>
 
           {/* Left (RTL): Selected Stage Large Preview + Details + Controls */}
-          <div className="md:col-span-5 flex flex-col min-h-0 overflow-y-auto bg-[#0b1633] rounded-2xl border border-slate-700/80 p-2.5">
+          <div className="md:col-span-5 flex flex-col min-h-0 menu-scroll bg-[#0b1633] rounded-2xl border border-slate-700/80 p-2.5">
             <div className="relative aspect-video w-full rounded-xl overflow-hidden border border-slate-600/70 shrink-0 mb-2">
               <img
                 src={getStageArt(activeStageDef.id)}

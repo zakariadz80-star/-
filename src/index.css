@@ -109,14 +109,88 @@
 }
 
 .animate-menu-rise {
-  animation: menuRise 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: menuRise 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-modal-fade {
+  animation: modalFade 180ms ease-out;
+}
+
+@keyframes reactionPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.03);
+  }
+  32% {
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-reaction-pop {
+  animation: reactionPop 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Android-friendly scrollable container inside touch-action:none root */
+.menu-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(230, 168, 23, 0.48) rgba(15, 23, 42, 0.35);
+}
+
+.menu-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.menu-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.3);
+  border-radius: 999px;
+}
+
+.menu-scroll::-webkit-scrollbar-thumb {
+  background: rgba(230, 168, 23, 0.52);
+  border-radius: 999px;
+}
+
+/* Safe-height compact modal shell fitting all Landscape Android phones */
+.modal-backdrop {
+  animation: modalFade 180ms ease-out;
+}
+
+.modal-card {
+  animation: menuRise 230ms cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: calc(100% - 10px);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .btn-arena {
     transition: none;
   }
-  .animate-menu-rise {
+  .animate-menu-rise,
+  .animate-modal-fade,
+  .animate-reaction-pop,
+  .modal-backdrop,
+  .modal-card {
     animation: none;
   }
 }

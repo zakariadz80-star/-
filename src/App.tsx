@@ -92,6 +92,8 @@ import { GameLogo } from './components/GameLogo.tsx';
 import { PartyHudBar } from './components/PartyHudBar.tsx';
 import { SquidMenuModal } from './components/SquidMenuModal.tsx';
 import { SquidChallengeOverlay } from './components/SquidChallengeOverlay.tsx';
+import { SharedBalloonHud } from './components/SharedBalloonHud.tsx';
+import { isSharedBalloonStage, type SharedBalloonMatchState } from './game/sharedBalloonTypes.ts';
 import { TouchControls } from './components/TouchControls.tsx';
 import { CharacterModal } from './components/CharacterModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
@@ -103,6 +105,23 @@ import { MultiplayerMenuModal } from './components/MultiplayerMenuModal.tsx';
 import { StageSelectModal } from './components/StageSelectModal.tsx';
 import { LobbyPanel } from './components/LobbyPanel.tsx';
 import { RotateGuide } from './components/RotateGuide.tsx';
+import { EmotesOverlay } from './components/EmotesOverlay.tsx';
+import { QuickSoundsOverlay } from './components/QuickSoundsOverlay.tsx';
+import {
+  EMOTE_COOLDOWN_MS,
+  createEmoteEventId,
+  type EmoteEventPayload,
+  type EmoteId,
+} from './game/emotes.ts';
+import {
+  DEFAULT_QUICK_SOUND_COOLDOWN_SEC,
+  QuickSoundPlayer,
+  createQuickSoundEventId,
+  getQuickSoundDef,
+  sanitizeQuickSoundCooldownSec,
+  type QuickSoundEventPayload,
+  type QuickSoundId,
+} from './game/quickSounds.ts';
 
 const SETTINGS_STORAGE_KEY = 'qafzat_alabtal_settings_v2';
 const BEST_TIME_STORAGE_KEY = 'qafzat_alabtal_best_ms_v1';
@@ -117,6 +136,8 @@ function loadSettings(): GameSettings {
   const defaults: GameSettings = {
     muted: false,
     musicMuted: false,
+    quickSoundsEnabled: true,
+    quickSoundCooldownSec: DEFAULT_QUICK_SOUND_COOLDOWN_SEC,
     qualityPreset: 'medium',
     showTouchControls: detectTouchDevice(),
     cameraSensitivity: 1.0,
@@ -140,6 +161,9 @@ function loadSettings(): GameSettings {
     return {
       muted: Boolean(parsed.muted),
       musicMuted: Boolean(parsed.musicMuted),
+      quickSoundsEnabled:
+        typeof parsed.quickSoundsEnabled === 'boolean' ? parsed.quickSoundsEnabled : true,
+      quickSoundCooldownSec: sanitizeQuickSoundCooldownSec(parsed.quickSoundCooldownSec),
       qualityPreset,
       showTouchControls:
         typeof parsed.showTouchControls === 'boolean'
@@ -205,6 +229,13 @@ export default function App() {
   const lanHostRef = useRef<LanHostController | null>(null);
   const lanIpRefreshTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
+  const quickSoundPlayerRef = useRef<QuickSoundPlayer | null>(null);
+  if (!quickSoundPlayerRef.current) {
+    quickSoundPlayerRef.current = new QuickSoundPlayer();
+  }
+  const emoteToastTimerRef = useRef<number | null>(null);
+  const soundToastTimerRef = useRef<number | null>(null);
+  const emoteSeenIdsRef = useRef<Set<string>>(new Set());
 
   const [initialSettings] = useState<GameSettings>(() => loadSettings());
   const [profileStore, setProfileStore] = useState<ProfileStore>(() =>
@@ -246,7 +277,15 @@ export default function App() {
   const [rotateDismissed, setRotateDismissed] = useState(false);
   const [failedReason, setFailedReason] = useState<'time_up' | 'out_of_lives' | null>(null);
   const [partyState, setPartyState] = useState<PartyMatchState | null>(null);
+  const [sharedBalloonState, setSharedBalloonState] = useState<SharedBalloonMatchState | null>(null);
   const [squidState, setSquidState] = useState<SquidTournamentState | null>(null);
+  const [emotesOpen, setEmotesOpen] = useState(false);
+  const [soundsOpen, setSoundsOpen] = useState(false);
+  const [emoteToast, setEmoteToast] = useState<EmoteEventPayload | null>(null);
+  const [emoteCooldownUntilMs, setEmoteCooldownUntilMs] = useState(0);
+  const [soundToast, setSoundToast] = useState<QuickSoundEventPayload | null>(null);
+  const [soundCooldownUntilMs, setSoundCooldownUntilMs] = useState(0);
+  const [mutedSoundPlayerIds, setMutedSoundPlayerIds] = useState<string[]>([]);
 
   const [hud, setHud] = useState<HudSnapshot>({
     elapsedMs: 0,
@@ -494,6 +533,13 @@ export default function App() {
         engineRef.current?.setSquidState(null);
         squidStageRef.current = null;
       }
+      if (nextRoom.sharedBalloonState) {
+        setSharedBalloonState(nextRoom.sharedBalloonState);
+        engineRef.current?.setSharedBalloonState(nextRoom.sharedBalloonState);
+      } else if (nextRoom.phase === 'lobby') {
+        setSharedBalloonState(null);
+        engineRef.current?.setSharedBalloonState(null);
+      }
 
       if (nextRoom.phase === 'lobby') {
         clearCountdownTimer();
@@ -547,6 +593,8 @@ export default function App() {
         setFailedReason(null);
         setSquidState(null);
         squidStageRef.current = null;
+        setSharedBalloonState(null);
+        engineRef.current?.setSharedBalloonState(null);
         engineRef.current?.setMultiplayerMode(false);
         engineRef.current?.setMirrorStates(undefined);
         engineRef.current?.clearSoloSquidTournament();
@@ -607,6 +655,10 @@ export default function App() {
         setPartyState(nextPartyState);
         engineRef.current?.setPartyState(nextPartyState);
       },
+      onSharedBalloonState: (nextBalloonState) => {
+        setSharedBalloonState(nextBalloonState);
+        engineRef.current?.setSharedBalloonState(nextBalloonState);
+      },
       onSquidState: (nextSquidState) => {
         setSquidState(nextSquidState);
         engineRef.current?.setSquidState(nextSquidState);
@@ -630,6 +682,41 @@ export default function App() {
       },
       onPlayerPunch: (playerId, x, y, z, dirX, dirZ) => {
         engineRef.current?.applyRemotePunch(playerId, x, y, z, dirX, dirZ);
+      },
+      onEmote: (payload) => {
+        // Dedupe strictly visual emote events (ZERO audio)
+        const seen = emoteSeenIdsRef.current;
+        if (seen.has(payload.eventId)) return;
+        seen.add(payload.eventId);
+        if (seen.size > 120) {
+          const first = seen.values().next().value;
+          if (first) seen.delete(first);
+        }
+        engineRef.current?.applyRemoteEmote(payload.playerId, payload.emoteId);
+        setEmoteToast(payload);
+        if (emoteToastTimerRef.current !== null) {
+          window.clearTimeout(emoteToastTimerRef.current);
+        }
+        emoteToastTimerRef.current = window.setTimeout(() => {
+          setEmoteToast((prev) => (prev?.eventId === payload.eventId ? null : prev));
+        }, 2800);
+      },
+      onQuickSound: (payload) => {
+        const sp = quickSoundPlayerRef.current;
+        if (!sp) return;
+        const result = sp.play(payload.soundId, {
+          eventId: payload.eventId,
+          playerId: payload.playerId,
+        });
+        // Never show a fake toast for unassigned, muted, disabled, or duplicate sounds
+        if (result !== 'played') return;
+        setSoundToast(payload);
+        if (soundToastTimerRef.current !== null) {
+          window.clearTimeout(soundToastTimerRef.current);
+        }
+        soundToastTimerRef.current = window.setTimeout(() => {
+          setSoundToast((prev) => (prev?.eventId === payload.eventId ? null : prev));
+        }, 3000);
       },
       onRankings: (nextRankings, nextTeamResults) => {
         setRankings(nextRankings);
@@ -683,6 +770,12 @@ export default function App() {
         setSquidState(nextState);
         awardSquidPrizeIfWinner(nextState);
       },
+      onSharedBalloonAction: (payload) => {
+        netRef.current?.sendSharedBalloonAction(payload);
+      },
+      onSharedBalloonStateUpdate: (nextState) => {
+        setSharedBalloonState(nextState);
+      },
       onPunch: (dirX, dirZ) => {
         netRef.current?.sendPunch(dirX, dirZ);
       },
@@ -718,6 +811,9 @@ export default function App() {
     }
     engineRef.current?.audio.setMuted(settings.muted);
     engineRef.current?.audio.setMusicMuted(settings.musicMuted);
+    quickSoundPlayerRef.current?.setEnabled(
+      settings.quickSoundsEnabled !== false && !settings.muted
+    );
     engineRef.current?.setQualityPreset(settings.qualityPreset);
     engineRef.current?.setAppearance(settings.appearance);
     engineRef.current?.setCameraSensitivity(settings.cameraSensitivity);
@@ -729,6 +825,22 @@ export default function App() {
       netRef.current?.updateProfile(settings.playerName, settings.appearance);
     }
   }, [settings]);
+
+  useEffect(() => {
+    quickSoundPlayerRef.current?.setMutedPlayers(mutedSoundPlayerIds);
+  }, [mutedSoundPlayerIds]);
+
+  useEffect(() => {
+    return () => {
+      if (emoteToastTimerRef.current !== null) {
+        window.clearTimeout(emoteToastTimerRef.current);
+      }
+      if (soundToastTimerRef.current !== null) {
+        window.clearTimeout(soundToastTimerRef.current);
+      }
+      quickSoundPlayerRef.current?.stopAll();
+    };
+  }, []);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -759,6 +871,86 @@ export default function App() {
 
   const updateSettings = (next: Partial<GameSettings>) => {
     setSettings((prev) => ({ ...prev, ...next }));
+  };
+
+  const handleToggleMuteSoundPlayer = (playerId: string) => {
+    setMutedSoundPlayerIds((prev) => {
+      const exists = prev.includes(playerId);
+      const next = exists ? prev.filter((id) => id !== playerId) : [...prev, playerId];
+      quickSoundPlayerRef.current?.setMutedPlayers(next);
+      return next;
+    });
+    setSoundToast((prev) => (prev?.playerId === playerId ? null : prev));
+  };
+
+  // System 1: EMOTES (visual animations & 3D FX ONLY — ZERO audio!)
+  const handleSendEmote = (emoteId: EmoteId) => {
+    const now = Date.now();
+    if (now < emoteCooldownUntilMs) return;
+    setEmoteCooldownUntilMs(now + EMOTE_COOLDOWN_MS);
+    const senderId = selfPlayerId ?? 'local';
+    const eventId = createEmoteEventId(senderId);
+
+    // Immediate visual responsiveness on local hero (zero audio)
+    engineRef.current?.triggerEmote(emoteId);
+
+    if (roomRef.current && netRef.current?.isConnected()) {
+      emoteSeenIdsRef.current.add(eventId);
+      netRef.current.sendEmote(emoteId, eventId);
+    }
+
+    const localPayload: EmoteEventPayload = {
+      eventId,
+      playerId: senderId,
+      playerName: activeProfile.name,
+      emoteId,
+      sentAtMs: now,
+    };
+    setEmoteToast(localPayload);
+    if (emoteToastTimerRef.current !== null) {
+      window.clearTimeout(emoteToastTimerRef.current);
+    }
+    emoteToastTimerRef.current = window.setTimeout(() => {
+      setEmoteToast((prev) => (prev?.eventId === eventId ? null : prev));
+    }, 2800);
+  };
+
+  // System 2: QUICK SOUNDS (independent audio slots صوت 1..9 — unassigned slots do nothing!)
+  const handleSendQuickSound = (soundId: QuickSoundId) => {
+    const def = getQuickSoundDef(soundId);
+    if (!def.audioUrl) return;
+    const now = Date.now();
+    if (now < soundCooldownUntilMs) return;
+    if (settingsRef.current.quickSoundsEnabled === false) return;
+    const cooldownSec = sanitizeQuickSoundCooldownSec(settingsRef.current.quickSoundCooldownSec);
+    setSoundCooldownUntilMs(now + Math.round(cooldownSec * 1000));
+    const senderId = selfPlayerId ?? 'local';
+    const eventId = createQuickSoundEventId(senderId);
+
+    if (roomRef.current && netRef.current?.isConnected()) {
+      netRef.current.sendQuickSound(soundId, eventId);
+      return;
+    }
+
+    const localPayload: QuickSoundEventPayload = {
+      eventId,
+      playerId: senderId,
+      playerName: activeProfile.name,
+      soundId,
+      sentAtMs: now,
+    };
+    const result = quickSoundPlayerRef.current?.play(soundId, {
+      eventId,
+      playerId: senderId,
+    });
+    if (result !== 'played') return;
+    setSoundToast(localPayload);
+    if (soundToastTimerRef.current !== null) {
+      window.clearTimeout(soundToastTimerRef.current);
+    }
+    soundToastTimerRef.current = window.setTimeout(() => {
+      setSoundToast((prev) => (prev?.eventId === eventId ? null : prev));
+    }, 3000);
   };
 
   const handleBuyShopItem = (
@@ -1193,55 +1385,65 @@ export default function App() {
           return (
             <div
               dir={isEn ? 'ltr' : 'rtl'}
-              className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] pl-[max(0.85rem,env(safe-area-inset-left))] pr-[max(0.85rem,env(safe-area-inset-right))]"
+              className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))]"
             >
+              {/* Directional soft scrim strictly behind the menu side panel for crisp contrast without hiding the 3D hero */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-y-0 w-[56%] max-w-[440px] ${
+                  isEn
+                    ? 'left-0 bg-gradient-to-r from-[#060d20]/82 via-[#060d20]/48 to-transparent'
+                    : 'right-0 bg-gradient-to-l from-[#060d20]/82 via-[#060d20]/48 to-transparent'
+                }`}
+              />
+
               {/* Subtle tap-to-dance zone over the open 3D hero side */}
               <button
                 type="button"
                 aria-label={ui.tapHeroHint}
                 onClick={() => engineRef.current?.triggerMenuDance()}
-                className={`pointer-events-auto absolute top-14 bottom-12 w-[48%] ${
-                  isEn ? 'right-4' : 'left-4'
+                className={`pointer-events-auto absolute top-12 bottom-10 w-[48%] ${
+                  isEn ? 'right-3' : 'left-3'
                 } cursor-pointer bg-transparent focus:outline-none`}
               />
 
               {/* Top Utility Bar */}
-              <div className="relative z-20 w-full flex items-center justify-between gap-2">
+              <div className="relative z-20 w-full flex items-center justify-between gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     engineRef.current?.audio.click();
                     setActiveModal('profile');
                   }}
-                  className="pointer-events-auto btn-arena hud-arena flex items-center gap-2 px-3 py-1.5 rounded-2xl border border-[#ffd166]/45 min-h-[42px]"
+                  className="pointer-events-auto btn-arena hud-arena flex items-center gap-2 px-2.5 py-1 rounded-2xl border border-[#ffd166]/45 min-h-[36px] [@media(min-height:460px)]:min-h-[42px]"
                 >
                   <span
-                    className="w-7 h-7 rounded-full border-2 border-white/80 shrink-0"
+                    className="w-6 h-6 [@media(min-height:460px)]:w-7 [@media(min-height:460px)]:h-7 rounded-full border-2 border-white/80 shrink-0"
                     style={{
                       background: `linear-gradient(135deg, ${currentColor.primaryColor} 55%, ${currentColor.secondaryColor} 55%)`,
                     }}
                   />
                   <div className={`leading-tight min-w-0 ${isEn ? 'text-left' : 'text-right'}`}>
-                    <div className="text-xs font-extrabold text-white truncate max-w-[120px]">
+                    <div className="text-[11px] [@media(min-height:460px)]:text-xs font-extrabold text-white truncate max-w-[110px] sm:max-w-[140px]">
                       {activeProfile.name}
                     </div>
-                    <div className="text-[10px] font-bold text-sky-300 tabular-nums">
+                    <div className="text-[9.5px] [@media(min-height:460px)]:text-[10px] font-bold text-sky-300 tabular-nums whitespace-nowrap">
                       {ui.levelShort} {activeLevelInfo.level} · {activeProfile.wins} {ui.winsShort}
                     </div>
                   </div>
                 </button>
 
-                <div className="pointer-events-auto flex items-center gap-1.5">
+                <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       engineRef.current?.audio.click();
                       updateSettings({ language: isEn ? 'ar' : 'en' });
                     }}
-                    className="btn-arena hud-arena flex items-center gap-1.5 px-3 rounded-2xl border border-sky-400/50 text-sky-200 text-xs font-extrabold min-h-[42px] whitespace-nowrap"
+                    className="btn-arena hud-arena flex items-center gap-1 px-2.5 rounded-2xl border border-sky-400/50 text-sky-200 text-[11px] [@media(min-height:460px)]:text-xs font-extrabold min-h-[36px] [@media(min-height:460px)]:min-h-[42px] whitespace-nowrap"
                     title={ui.languageTitle}
                   >
-                    <Languages className="w-4 h-4" />
+                    <Languages className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4" />
                     <span>{ui.langSwitch}</span>
                   </button>
 
@@ -1251,17 +1453,17 @@ export default function App() {
                       engineRef.current?.audio.click();
                       setActiveModal('shop');
                     }}
-                    className="btn-arena hud-arena flex items-center gap-1.5 px-3 rounded-2xl border border-amber-400/65 text-amber-300 text-xs sm:text-sm font-extrabold tabular-nums min-h-[42px]"
+                    className="btn-arena hud-arena flex items-center gap-1 px-2.5 rounded-2xl border border-amber-400/65 text-amber-300 text-[11px] [@media(min-height:460px)]:text-xs sm:text-sm font-extrabold tabular-nums min-h-[36px] [@media(min-height:460px)]:min-h-[42px]"
                   >
-                    <Coins className="w-4 h-4" />
+                    <Coins className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4" />
                     <span>{activeProfile.coins}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Main Side Command Panel (leaves open half clear for animated 3D hero & world) */}
-              <div className="relative z-20 flex-1 min-h-0 flex items-center justify-start py-1">
-                <div className="pointer-events-auto animate-menu-rise w-full max-w-[300px] sm:max-w-[332px] flex flex-col gap-2">
+              {/* Main Side Command Panel (scrollable on ultra-short screens, leaves open half clear for 3D hero) */}
+              <div className="relative z-20 flex-1 min-h-0 flex items-center justify-start py-1 overflow-hidden">
+                <div className="pointer-events-auto animate-menu-rise menu-scroll max-h-full w-full max-w-[268px] sm:max-w-[308px] [@media(min-height:520px)]:max-w-[336px] flex flex-col gap-1.5 [@media(min-height:460px)]:gap-2 pe-1 ps-0.5 py-0.5">
                   <GameLogo language={lang} align="start" />
 
                   {/* Active World Quick Selector */}
@@ -1271,7 +1473,7 @@ export default function App() {
                       engineRef.current?.audio.click();
                       setActiveModal('stages');
                     }}
-                    className="btn-arena hud-arena w-full px-3 py-1.5 rounded-2xl border border-white/20 hover:border-amber-400/70 flex items-center justify-between gap-2 text-xs font-bold"
+                    className="btn-arena hud-arena w-full shrink-0 px-2.5 py-1 [@media(min-height:460px)]:py-1.5 rounded-xl [@media(min-height:460px)]:rounded-2xl border border-white/20 hover:border-amber-400/70 flex items-center justify-between gap-2 text-[11px] [@media(min-height:460px)]:text-xs font-bold"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <MapIcon className="w-3.5 h-3.5 shrink-0" style={{ color: activeStageDef.accentColor }} />
@@ -1279,13 +1481,13 @@ export default function App() {
                         {activeStageDef.order}. {activeStageDef.nameAr}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0 text-[10px]">
+                    <div className="flex items-center gap-1.5 shrink-0 text-[9.5px] [@media(min-height:460px)]:text-[10px]">
                       <span style={{ color: activeDifficultyDef.color }}>
                         {activeDifficultyDef.nameAr}
                       </span>
                       {activeBestTimeMs !== null && (
                         <span className="flex items-center gap-0.5 text-amber-300 tabular-nums">
-                          <Trophy className="w-3 h-3" />
+                          <Trophy className="w-2.5 h-2.5 [@media(min-height:460px)]:w-3 [@media(min-height:460px)]:h-3" />
                           {formatTime(activeBestTimeMs)}
                         </span>
                       )}
@@ -1296,9 +1498,9 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => startSoloPlay()}
-                    className="btn-arena w-full flex items-center justify-center gap-2.5 h-12 sm:h-[54px] px-5 rounded-2xl bg-[#d92652] text-white font-display font-extrabold text-xl sm:text-2xl tracking-wide border-[3px] border-[#0b1633] shadow-[0_5px_0_#0b1633] whitespace-nowrap"
+                    className="btn-arena w-full shrink-0 flex items-center justify-center gap-2 h-10 [@media(min-height:460px)]:h-12 [@media(min-height:580px)]:h-[54px] px-4 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-[#d92652] text-white font-display font-extrabold text-base [@media(min-height:460px)]:text-xl tracking-wide border-2 [@media(min-height:460px)]:border-[3px] border-[#0b1633] shadow-[0_3px_0_#0b1633] [@media(min-height:460px)]:shadow-[0_5px_0_#0b1633] whitespace-nowrap"
                   >
-                    <Play className="w-6 h-6 fill-current shrink-0" />
+                    <Play className="w-4 h-4 [@media(min-height:460px)]:w-5 [@media(min-height:460px)]:h-5 fill-current shrink-0" />
                     <span>{ui.play}</span>
                   </button>
 
@@ -1310,14 +1512,14 @@ export default function App() {
                       engineRef.current?.audio.click();
                       setActiveModal('squid');
                     }}
-                    className="btn-arena w-full flex items-center justify-center gap-2 h-11 px-4 rounded-2xl bg-gradient-to-l from-amber-500 via-pink-600 to-teal-600 text-white font-display font-extrabold text-sm sm:text-base border-2 border-amber-300/90 shadow-[0_4px_0_#060d20] whitespace-nowrap"
+                    className="btn-arena w-full shrink-0 flex items-center justify-center gap-1.5 h-9 [@media(min-height:460px)]:h-11 px-3 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-gradient-to-l from-amber-500 via-pink-600 to-teal-600 text-white font-display font-extrabold text-xs [@media(min-height:460px)]:text-sm sm:text-base border-2 border-amber-300/90 shadow-[0_3px_0_#060d20] whitespace-nowrap"
                   >
-                    <Trophy className="w-4 h-4 text-amber-200 shrink-0" />
+                    <Trophy className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4 text-amber-200 shrink-0" />
                     <span>{isEn ? 'Championship' : 'بطولة'}</span>
                   </button>
 
                   {/* 2–5. Crisp 2x2 Action Grid */}
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5 [@media(min-height:460px)]:gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1326,9 +1528,9 @@ export default function App() {
                         setJoinError(null);
                         setActiveModal('multiplayer');
                       }}
-                      className="btn-arena flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#ea580c] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-[#0b1633] shadow-[0_4px_0_#0b1633] whitespace-nowrap"
+                      className="btn-arena flex items-center justify-center gap-1.5 h-9 [@media(min-height:460px)]:h-11 px-2.5 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-[#ea580c] text-white font-display font-extrabold text-[11px] [@media(min-height:460px)]:text-xs sm:text-sm border-2 border-[#0b1633] shadow-[0_3px_0_#0b1633] whitespace-nowrap"
                     >
-                      <Users className="w-4 h-4 shrink-0" strokeWidth={2.6} />
+                      <Users className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4 shrink-0" strokeWidth={2.6} />
                       <span>{ui.multiplayer}</span>
                     </button>
 
@@ -1338,9 +1540,9 @@ export default function App() {
                         engineRef.current?.audio.click();
                         setActiveModal('characters');
                       }}
-                      className="btn-arena flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#1e3a8a] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-sky-300/55 shadow-[0_4px_0_#060d20] whitespace-nowrap"
+                      className="btn-arena flex items-center justify-center gap-1.5 h-9 [@media(min-height:460px)]:h-11 px-2.5 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-[#1e3a8a] text-white font-display font-extrabold text-[11px] [@media(min-height:460px)]:text-xs sm:text-sm border-2 border-sky-300/55 shadow-[0_3px_0_#060d20] whitespace-nowrap"
                     >
-                      <Palette className="w-4 h-4 shrink-0" style={{ color: currentColor.secondaryColor }} />
+                      <Palette className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4 shrink-0" style={{ color: currentColor.secondaryColor }} />
                       <span>{ui.character}</span>
                     </button>
 
@@ -1350,9 +1552,9 @@ export default function App() {
                         engineRef.current?.audio.click();
                         setActiveModal('stages');
                       }}
-                      className="btn-arena flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#059669] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-[#022c22] shadow-[0_4px_0_#022c22] whitespace-nowrap"
+                      className="btn-arena flex items-center justify-center gap-1.5 h-9 [@media(min-height:460px)]:h-11 px-2.5 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-[#059669] text-white font-display font-extrabold text-[11px] [@media(min-height:460px)]:text-xs sm:text-sm border-2 border-[#022c22] shadow-[0_3px_0_#022c22] whitespace-nowrap"
                     >
-                      <MapIcon className="w-4 h-4 shrink-0" strokeWidth={2.6} />
+                      <MapIcon className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4 shrink-0" strokeWidth={2.6} />
                       <span>{ui.worlds}</span>
                     </button>
 
@@ -1362,12 +1564,12 @@ export default function App() {
                         engineRef.current?.audio.click();
                         setActiveModal('rewards');
                       }}
-                      className="btn-arena relative flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3 rounded-2xl bg-[#b45309] text-white font-display font-extrabold text-xs sm:text-sm border-2 border-amber-300/65 shadow-[0_4px_0_#451a03] whitespace-nowrap"
+                      className="btn-arena relative flex items-center justify-center gap-1.5 h-9 [@media(min-height:460px)]:h-11 px-2.5 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-[#b45309] text-white font-display font-extrabold text-[11px] [@media(min-height:460px)]:text-xs sm:text-sm border-2 border-amber-300/65 shadow-[0_3px_0_#451a03] whitespace-nowrap"
                     >
-                      <Gift className="w-4 h-4 text-amber-200 shrink-0" />
+                      <Gift className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4 text-amber-200 shrink-0" />
                       <span>{ui.rewards}</span>
                       {claimableRewards > 0 && (
-                        <span className="absolute -top-1.5 -end-1.5 min-w-[20px] h-5 px-1 rounded-full bg-emerald-500 border-2 border-[#0b1633] text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center">
+                        <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 border-2 border-[#0b1633] text-white text-[9.5px] font-extrabold tabular-nums flex items-center justify-center">
                           {claimableRewards}
                         </span>
                       )}
@@ -1381,18 +1583,18 @@ export default function App() {
                       engineRef.current?.audio.click();
                       setActiveModal('settings');
                     }}
-                    className="btn-arena w-full flex items-center justify-center gap-2 h-10 px-3 rounded-2xl bg-[#14224a]/95 text-slate-100 font-display font-bold text-xs sm:text-sm border border-slate-400/45 shadow-[0_3px_0_#060d20] whitespace-nowrap"
+                    className="btn-arena w-full shrink-0 flex items-center justify-center gap-1.5 h-8 [@media(min-height:460px)]:h-10 px-3 rounded-xl [@media(min-height:460px)]:rounded-2xl bg-[#14224a]/95 text-slate-100 font-display font-bold text-[11px] [@media(min-height:460px)]:text-xs sm:text-sm border border-slate-400/45 shadow-[0_2px_0_#060d20] whitespace-nowrap"
                   >
-                    <Settings className="w-4 h-4 text-slate-300 shrink-0" />
+                    <Settings className="w-3.5 h-3.5 [@media(min-height:460px)]:w-4 [@media(min-height:460px)]:h-4 text-slate-300 shrink-0" />
                     <span>{ui.settings}</span>
                   </button>
                 </div>
               </div>
 
               {/* Bottom Hints Row */}
-              <div className="relative z-20 flex items-center justify-between gap-2">
+              <div className="relative z-20 flex items-center justify-between gap-2 shrink-0">
                 {!isTouchDevice ? (
-                  <p className="text-[11px] font-bold text-slate-200 hud-arena px-3 py-1 rounded-xl whitespace-nowrap">
+                  <p className="hidden sm:block text-[10px] [@media(min-height:460px)]:text-[11px] font-bold text-slate-200 hud-arena px-2.5 py-0.5 [@media(min-height:460px)]:py-1 rounded-xl whitespace-nowrap truncate max-w-[60%]">
                     {ui.controlsHint}
                   </p>
                 ) : (
@@ -1402,9 +1604,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.triggerMenuDance()}
-                  className="pointer-events-auto btn-arena hud-arena px-3 py-1 rounded-xl border border-amber-400/45 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap"
+                  className="pointer-events-auto btn-arena hud-arena px-2.5 py-0.5 [@media(min-height:460px)]:py-1 rounded-xl border border-amber-400/45 text-amber-200 text-[10px] [@media(min-height:460px)]:text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-3 h-3 [@media(min-height:460px)]:w-3.5 [@media(min-height:460px)]:h-3.5" />
                   <span>{ui.tapHeroHint}</span>
                 </button>
               </div>
@@ -1575,6 +1777,15 @@ export default function App() {
               onToggleHide={() => engineRef.current?.triggerPartyHideToggle()}
             />
           )}
+
+          {sharedBalloonState &&
+            isSharedBalloonStage(activeStageDef.id) &&
+            screen === 'playing' && (
+              <SharedBalloonHud
+                state={sharedBalloonState}
+                selfPlayerId={netRef.current?.getPlayerId() ?? 'solo_hero'}
+              />
+            )}
 
           {hud.bannerText && (
             <div className="flex justify-center mt-2.5 px-4">
@@ -1764,11 +1975,57 @@ export default function App() {
         )}
 
       {/* ================================================================ */}
+      {/* TWO INDEPENDENT SYSTEMS: EMOTES (visual) & QUICK SOUNDS (audio)   */}
+      {/* ================================================================ */}
+      {screen === 'playing' && (
+        <>
+          <EmotesOverlay
+            language={settings.language === 'en' ? 'en' : 'ar'}
+            open={emotesOpen}
+            onToggleOpen={() => {
+              setEmotesOpen((prev) => {
+                const next = !prev;
+                if (next) setSoundsOpen(false);
+                return next;
+              });
+            }}
+            cooldownUntilMs={emoteCooldownUntilMs}
+            activeToast={emoteToast}
+            onSendEmote={handleSendEmote}
+          />
+          <QuickSoundsOverlay
+            language={settings.language === 'en' ? 'en' : 'ar'}
+            open={soundsOpen}
+            onToggleOpen={() => {
+              setSoundsOpen((prev) => {
+                const next = !prev;
+                if (next) setEmotesOpen(false);
+                return next;
+              });
+            }}
+            enabled={settings.quickSoundsEnabled !== false && !settings.muted}
+            cooldownSec={sanitizeQuickSoundCooldownSec(settings.quickSoundCooldownSec)}
+            isMultiplayer={Boolean(room)}
+            selfPlayerId={selfPlayerId}
+            players={room?.players ?? []}
+            mutedPlayerIds={mutedSoundPlayerIds}
+            cooldownUntilMs={soundCooldownUntilMs}
+            activeToast={soundToast}
+            onSendSound={handleSendQuickSound}
+            onToggleGlobalMute={() =>
+              updateSettings({ quickSoundsEnabled: settings.quickSoundsEnabled === false })
+            }
+            onToggleMutePlayer={handleToggleMuteSoundPlayer}
+          />
+        </>
+      )}
+
+      {/* ================================================================ */}
       {/* PAUSE MODAL                                                       */}
       {/* ================================================================ */}
       {screen === 'paused' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#060d20]/75 p-3">
-          <div className="panel-arena w-full max-w-sm rounded-3xl p-5 text-center max-h-[94%] overflow-y-auto">
+        <div className="modal-backdrop absolute inset-0 z-30 flex items-center justify-center bg-[#060d20]/75 p-2 sm:p-3">
+          <div className="panel-arena modal-card menu-scroll w-full max-w-sm rounded-3xl p-4 sm:p-5 text-center">
             <h2 className="font-display text-2xl font-extrabold text-white mb-3.5">إيقاف مؤقت</h2>
             <div className="flex flex-col gap-2.5">
               <button
@@ -1811,8 +2068,8 @@ export default function App() {
       {/* VICTORY / FAILED / FINISH MODAL                                   */}
       {/* ================================================================ */}
       {screen === 'finished' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#060d20]/65 p-3">
-          <div className="panel-arena w-full max-w-md rounded-3xl p-4 sm:p-5 text-center max-h-[95%] overflow-y-auto">
+        <div className="modal-backdrop absolute inset-0 z-30 flex items-center justify-center bg-[#060d20]/65 p-2 sm:p-3">
+          <div className="panel-arena modal-card menu-scroll w-full max-w-md rounded-3xl p-4 sm:p-5 text-center">
             <div className="flex justify-center mb-2.5">
               {effectiveFailedReason ? (
                 <div className="flex items-center justify-center w-14 h-14 rounded-full bg-rose-600 border-[3px] border-[#0b1633] shadow-[0_4px_0_#0b1633]">

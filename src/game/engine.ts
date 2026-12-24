@@ -28,6 +28,15 @@ import {
   type SquidActionPayload,
   type SquidTournamentState,
 } from './squidTypes.ts';
+import { SharedBalloonVisuals } from './sharedBalloonVisuals.ts';
+import { SharedBalloonEngine } from './sharedBalloonEngine.ts';
+import {
+  SHARED_BALLOON_MAX_DIST,
+  SHARED_BALLOON_SAFE_DIST,
+  isSharedBalloonStage,
+  type SharedBalloonActionPayload,
+  type SharedBalloonMatchState,
+} from './sharedBalloonTypes.ts';
 import type {
   CharacterAppearance,
   ControlInputState,
@@ -39,6 +48,7 @@ import type {
   QualityPreset,
   TeamId,
 } from './types.ts';
+import { getEmoteDef, type EmoteId } from './emotes.ts';
 
 interface RemoteAvatar {
   rig: CharacterRig;
@@ -53,6 +63,9 @@ interface RemoteAvatar {
   chainOrder?: number;
   finished?: boolean;
   punchAnimUntil?: number;
+  activeEmote?: EmoteId | null;
+  activeEmoteUntil?: number;
+  emoteSprite?: THREE.Sprite | null;
 }
 
 export interface EngineCallbacks {
@@ -78,6 +91,8 @@ export interface EngineCallbacks {
   onPartyStateUpdate?: (state: PartyMatchState | null) => void;
   onSquidAction?: (payload: SquidActionPayload) => void;
   onSquidStateUpdate?: (state: SquidTournamentState | null) => void;
+  onSharedBalloonAction?: (payload: SharedBalloonActionPayload) => void;
+  onSharedBalloonStateUpdate?: (state: SharedBalloonMatchState | null) => void;
   onPunch?: (dirX: number, dirZ: number) => void;
 }
 
@@ -143,6 +158,12 @@ export class QafzatGameEngine {
   private lastSquidElimSeq = 0;
   private squidActionCooldown = 0;
   private lastSoloSquidStageId: StageId | null = null;
+  private sharedBalloonVisuals!: SharedBalloonVisuals;
+  private sharedBalloonState: SharedBalloonMatchState | null = null;
+  private soloBalloonEngine: SharedBalloonEngine | null = null;
+  private lastBalloonEventSeq = 0;
+  private lastBalloonImpactSentAt = 0;
+  private activeBalloonGatePushes = new Set<string>();
   private currentAppearance: CharacterAppearance;
   public readonly audio = new SoundFX();
 
@@ -230,6 +251,10 @@ export class QafzatGameEngine {
   private keyJumpJustPressed = false;
   private keyDashJustPressed = false;
   private keyPunchJustPressed = false;
+  private selfActiveEmote: EmoteId | null = null;
+  private selfActiveEmoteUntil = 0;
+  private selfEmoteSprite: THREE.Sprite | null = null;
+  private emoteTextureCache = new Map<EmoteId, THREE.CanvasTexture>();
 
   private remoteAvatars = new Map<string, RemoteAvatar>();
   private selfPlayerId: string | null = null;
@@ -331,6 +356,7 @@ export class QafzatGameEngine {
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.teamVisuals = new TeamVisualsManager(this.scene);
     this.partyVisuals = new PartyClientVisuals(this.scene);
+    this.sharedBalloonVisuals = new SharedBalloonVisuals(this.scene);
     _currentLookAt.set(0, 1.5, -2);
 
     if (!this.isSoftwareGl) {
@@ -628,6 +654,133 @@ export class QafzatGameEngine {
     this.touchInput.punchJustPressed = true;
   }
 
+  private getEmoteTexture(emoteId: EmoteId): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const cached = this.emoteTextureCache.get(emoteId);
+    if (cached) return cached;
+    const def = getEmoteDef(emoteId);
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, 128, 128);
+    // Crisp glowing circular badge behind the emoji
+    ctx.beginPath();
+    ctx.arc(64, 64, 52, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(11, 22, 51, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = def.color;
+    ctx.stroke();
+
+    ctx.font = '68px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(def.emoji, 64, 69);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.emoteTextureCache.set(emoteId, tex);
+    return tex;
+  }
+
+  private attachOrUpdateEmoteSprite(
+    existing: THREE.Sprite | null | undefined,
+    emoteId: EmoteId,
+    x: number,
+    y: number,
+    z: number
+  ): THREE.Sprite | null {
+    const tex = this.getEmoteTexture(emoteId);
+    if (!tex) return existing ?? null;
+    if (existing) {
+      existing.material.map = tex;
+      existing.material.opacity = 1;
+      existing.material.needsUpdate = true;
+      existing.visible = true;
+      existing.position.set(x, y + 2.65, z);
+      existing.scale.set(1.15, 1.15, 1);
+      return existing;
+    }
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y + 2.65, z);
+    sprite.scale.set(1.15, 1.15, 1);
+    this.scene.add(sprite);
+    return sprite;
+  }
+
+  /**
+   * Play a visual-only emote on the local hero (character animation + 3D badge + particle burst).
+   * Intentionally plays ZERO audio.
+   */
+  public triggerEmote(emoteId: EmoteId): void {
+    const def = getEmoteDef(emoteId);
+    this.selfActiveEmote = emoteId;
+    this.selfActiveEmoteUntil = performance.now() + def.durationMs;
+    this.selfEmoteSprite = this.attachOrUpdateEmoteSprite(
+      this.selfEmoteSprite,
+      emoteId,
+      this.px,
+      this.py,
+      this.pz
+    );
+    this.particles.spawnRing(this.px, this.py + 0.16, this.pz, def.particleColorHex, 2.5, 0.45);
+    this.particles.spawnBurst(
+      this.px,
+      this.py + 1.45,
+      this.pz,
+      14,
+      def.particleColorHex,
+      4.5,
+      0.16,
+      5,
+      0.48
+    );
+  }
+
+  /**
+   * Play a visual-only emote on a remote player (animation + 3D badge + particle burst).
+   * Intentionally plays ZERO audio.
+   */
+  public applyRemoteEmote(playerId: string, emoteId: EmoteId): void {
+    if (playerId === this.selfPlayerId) {
+      this.triggerEmote(emoteId);
+      return;
+    }
+    const av = this.remoteAvatars.get(playerId);
+    if (!av) return;
+    const def = getEmoteDef(emoteId);
+    av.activeEmote = emoteId;
+    av.activeEmoteUntil = performance.now() + def.durationMs;
+    const pos = av.rig.root.position;
+    av.emoteSprite = this.attachOrUpdateEmoteSprite(
+      av.emoteSprite,
+      emoteId,
+      pos.x,
+      pos.y,
+      pos.z
+    );
+    this.particles.spawnRing(pos.x, pos.y + 0.16, pos.z, def.particleColorHex, 2.3, 0.42);
+    this.particles.spawnBurst(
+      pos.x,
+      pos.y + 1.45,
+      pos.z,
+      10,
+      def.particleColorHex,
+      4.0,
+      0.15,
+      4,
+      0.44
+    );
+  }
+
   public applyRemotePunch(
     playerId: string,
     x: number,
@@ -754,6 +907,24 @@ export class QafzatGameEngine {
       this.squidState = null;
       this.callbacks.onSquidStateUpdate?.(null);
     }
+    this.activeBalloonGatePushes.clear();
+    this.lastBalloonEventSeq = 0;
+    if (!this.isMultiplayer && isSharedBalloonStage(stageId)) {
+      this.soloBalloonEngine = new SharedBalloonEngine(
+        stageId,
+        [{ id: 'solo_hero', name: 'البطل', x: 0, y: 0, z: this.level.startZ, connected: true }],
+        this.level.finishZ,
+        Date.now(),
+        { soloPractice: true }
+      );
+      this.sharedBalloonState = this.soloBalloonEngine.getSnapshot();
+      this.callbacks.onSharedBalloonStateUpdate?.(this.sharedBalloonState);
+    } else if (!isSharedBalloonStage(stageId)) {
+      this.soloBalloonEngine = null;
+      this.sharedBalloonState = null;
+      this.sharedBalloonVisuals.clearPairs();
+      this.callbacks.onSharedBalloonStateUpdate?.(null);
+    }
     this.resetRace(0, this.level.startZ);
     if (this.screen === 'playing') {
       this.audio.startStageMusic(stageId);
@@ -776,6 +947,54 @@ export class QafzatGameEngine {
 
   public setPartyState(state: PartyMatchState | null): void {
     this.partyState = state;
+  }
+
+  public setSharedBalloonState(state: SharedBalloonMatchState | null): void {
+    this.sharedBalloonState = state;
+    if (state) {
+      this.processSharedBalloonEvents(state);
+    }
+  }
+
+  private dispatchSharedBalloonAction(payload: SharedBalloonActionPayload): void {
+    if (this.isMultiplayer) {
+      this.callbacks.onSharedBalloonAction?.(payload);
+    } else if (this.soloBalloonEngine) {
+      this.soloBalloonEngine.handleAction(
+        'solo_hero',
+        payload,
+        [{ id: 'solo_hero', name: 'البطل', x: this.px, y: this.py, z: this.pz, connected: true }],
+        Date.now()
+      );
+      const snap = this.soloBalloonEngine.getSnapshot();
+      this.sharedBalloonState = snap;
+      this.processSharedBalloonEvents(snap);
+      this.callbacks.onSharedBalloonStateUpdate?.(snap);
+    }
+  }
+
+  private processSharedBalloonEvents(state: SharedBalloonMatchState): void {
+    if (state.lastEventSeq <= this.lastBalloonEventSeq) return;
+    this.lastBalloonEventSeq = state.lastEventSeq;
+    const myId = this.selfPlayerId ?? 'solo_hero';
+    const myPair = state.pairs.find((p) => p.playerAId === myId || p.playerBId === myId);
+    const isMine = myPair && state.lastEventPairId === myPair.pairId;
+    if (state.lastEventKind === 'pop') {
+      this.audio.balloonPop();
+      this.particles.spawnBurst(state.lastEventX, state.lastEventY, state.lastEventZ, 28, myPair?.colorHex ?? 0xff477e, 9.5, 0.25, 14, 0.68);
+      if (isMine) {
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.72);
+        this.showBanner(state.lastEventTextAr ?? 'انفجر البالون!', 2.6);
+      }
+    } else if (state.lastEventKind === 'warn' && isMine) {
+      this.audio.balloonStretchWarn();
+    } else if (state.lastEventKind === 'impact' && isMine) {
+      this.audio.balloonBump();
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.36);
+    } else if (state.lastEventKind === 'finish' && isMine) {
+      this.audio.victory();
+      this.particles.spawnConfetti(this.px, this.py + 3.2, this.pz, 48);
+    }
   }
 
   public triggerPartyHideToggle(forceHidden?: boolean): void {
@@ -1250,6 +1469,10 @@ export class QafzatGameEngine {
   public removeRemotePlayer(playerId: string): void {
     const avatar = this.remoteAvatars.get(playerId);
     if (!avatar) return;
+    if (avatar.emoteSprite) {
+      this.scene.remove(avatar.emoteSprite);
+      avatar.emoteSprite.material.dispose();
+    }
     this.scene.remove(avatar.rig.root);
     avatar.rig.dispose();
     this.remoteAvatars.delete(playerId);
@@ -1257,6 +1480,10 @@ export class QafzatGameEngine {
 
   public clearRemotePlayers(): void {
     for (const avatar of this.remoteAvatars.values()) {
+      if (avatar.emoteSprite) {
+        this.scene.remove(avatar.emoteSprite);
+        avatar.emoteSprite.material.dispose();
+      }
       this.scene.remove(avatar.rig.root);
       avatar.rig.dispose();
     }
@@ -1648,6 +1875,46 @@ export class QafzatGameEngine {
       this.teamForceX = 0;
       this.teamForceY = 0;
       this.teamForceZ = 0;
+    }
+
+    // Shared Balloon Co-op elastic tether & partner fall-weight pull
+    if (isSharedBalloonStage(this.stageId) && this.sharedBalloonState?.active) {
+      const myId = this.selfPlayerId ?? 'solo_hero';
+      const myPair = this.sharedBalloonState.pairs.find(
+        (p) => p.playerAId === myId || p.playerBId === myId
+      );
+      if (myPair && myPair.status === 'active') {
+        const partnerId = myPair.playerAId === myId ? myPair.playerBId : myPair.playerAId;
+        const partnerAv = partnerId ? this.remoteAvatars.get(partnerId) : null;
+        if (partnerAv) {
+          const tx = partnerAv.rig.root.position.x;
+          const ty = partnerAv.rig.root.position.y;
+          const tz = partnerAv.rig.root.position.z;
+          const dx = tx - this.px;
+          const dy = ty - this.py;
+          const dz = tz - this.pz;
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist > SHARED_BALLOON_SAFE_DIST && dist > 0.01) {
+            const stretch = Math.min(dist - SHARED_BALLOON_SAFE_DIST, SHARED_BALLOON_MAX_DIST - SHARED_BALLOON_SAFE_DIST + 2);
+            const pull = stretch * 5.4;
+            this.vx += (dx / dist) * pull * dt;
+            this.vz += (dz / dist) * pull * dt;
+            // Weight drag when partner is falling below you!
+            if (dy < -2.35) {
+              this.vy += Math.max(-7.5, dy * 1.45) * dt;
+            }
+            // Hard elastic leash clamp so linked players stay connected around max tether length
+            if (dist > SHARED_BALLOON_MAX_DIST + 0.65) {
+              const pullIn = (dist - (SHARED_BALLOON_MAX_DIST + 0.65)) * 0.35;
+              this.px += (dx / dist) * pullIn;
+              this.pz += (dz / dist) * pullIn;
+            }
+          }
+        }
+      } else if (myPair && myPair.status === 'popped') {
+        this.vx *= 0.2;
+        this.vz *= 0.2;
+      }
     }
 
     if (this.jumpBufferTimer > 0 && this.stumbleTimer <= 0) {
@@ -2125,6 +2392,14 @@ export class QafzatGameEngine {
         } else if (this.stageId === 'giant_chaos') {
           this.audio.cannonBoom();
           this.particles.spawnBurst(this.px, this.py + 1.0, this.pz, 22, 0xf97316, 8.2, 0.26, 12, 0.56);
+        } else if (isSharedBalloonStage(this.stageId)) {
+          this.audio.balloonBump();
+          this.particles.spawnBurst(this.px, this.py + 1.2, this.pz, 18, 0xff477e, 6.8, 0.22, 10, 0.48);
+          const nowMs = Date.now();
+          if (nowMs - this.lastBalloonImpactSentAt > 900) {
+            this.lastBalloonImpactSentAt = nowMs;
+            this.dispatchSharedBalloonAction({ action: 'impact', amount: 22, reasonAr: 'اصطدام بعقبة' });
+          }
         } else {
           this.audio.knockback();
           this.particles.spawnBurst(this.px, this.py + 1.0, this.pz, 16, 0xf59e0b, 6.8, 0.24, 10, 0.5);
@@ -2171,6 +2446,9 @@ export class QafzatGameEngine {
     if (this.py < def.fallRespawnY) {
       if (this.stageId === 'giant_kitchen') this.audio.chocolateSplash();
       else this.audio.fall();
+      if (isSharedBalloonStage(this.stageId)) {
+        this.dispatchSharedBalloonAction({ action: 'fall' });
+      }
       if (this.mode === 'survival' && this.livesRemaining !== null) {
         this.livesRemaining -= 1;
         if (this.livesRemaining <= 0) {
@@ -2374,9 +2652,9 @@ export class QafzatGameEngine {
       }
     }
 
-    // Victory check (disabled for party & Squid tournament arenas)
+    // Victory check (disabled for party, Squid tournament arenas & shared-balloon stages which finish authoritatively as pairs)
     const reachedGoal =
-      def.partyMode || def.isSquidArena
+      def.partyMode || def.isSquidArena || isSharedBalloonStage(this.stageId)
         ? false
         : def.finishType === 'height'
         ? this.py >= def.finishY - 0.5 &&
@@ -2417,7 +2695,28 @@ export class QafzatGameEngine {
     const heightAbove = groundHit
       ? Math.max(0, this.py - groundHit.topY)
       : Math.max(0, this.py - this.lastGroundY);
-    this.playerRig.updateAnimation(dt, this.anim, horizSpeed, this.squashY, heightAbove);
+    const nowPerf = performance.now();
+    if (this.selfActiveEmote && nowPerf >= this.selfActiveEmoteUntil) {
+      this.selfActiveEmote = null;
+      if (this.selfEmoteSprite) {
+        this.selfEmoteSprite.visible = false;
+      }
+    }
+    if (this.selfActiveEmote && this.selfEmoteSprite) {
+      const remaining = Math.max(0, this.selfActiveEmoteUntil - nowPerf);
+      const bob = Math.sin(this.simTime * 7.5) * 0.14;
+      this.selfEmoteSprite.position.set(this.px, this.py + 2.65 + bob, this.pz);
+      this.selfEmoteSprite.material.opacity = remaining < 500 ? remaining / 500 : 1;
+    }
+
+    this.playerRig.updateAnimation(
+      dt,
+      this.anim,
+      horizSpeed,
+      this.squashY,
+      heightAbove,
+      this.selfActiveEmote
+    );
 
     this.keyLight.position.set(this.px + 18, this.py + 32, this.pz + 22);
     this.keyLight.target.position.set(this.px, this.py, this.pz);
@@ -2439,6 +2738,93 @@ export class QafzatGameEngine {
       dt
     );
     this.squidVisuals.update(this.level, this.squidState, this.simTime, dt);
+
+    // Solo Shared-Balloon stepping + gate push detection + 3D balloon/rope sync
+    if (isSharedBalloonStage(this.stageId)) {
+      if (!this.isMultiplayer && this.soloBalloonEngine && this.screen === 'playing') {
+        const res = this.soloBalloonEngine.step(
+          [{ id: 'solo_hero', name: 'البطل', x: this.px, y: this.py, z: this.pz, vx: this.vx, vy: this.vy, vz: this.vz, connected: true }],
+          Date.now()
+        );
+        const snap = this.soloBalloonEngine.getSnapshot();
+        this.sharedBalloonState = snap;
+        this.processSharedBalloonEvents(snap);
+        this.callbacks.onSharedBalloonStateUpdate?.(snap);
+        if (res.finishedPairs.length > 0 && !this.finished) {
+          this.finished = true;
+          this.finishTimeMs = res.finishedPairs[0].finishTimeMs ?? Math.round(this.elapsedMs);
+          this.callbacks.onFinish(this.finishTimeMs, this.bonusCollected);
+        }
+      }
+
+      // Slide cooperative gates visually + collide against closed gates
+      const bState = this.sharedBalloonState;
+      if (bState && this.level.balloonGateMeshes) {
+        for (const gate of bState.gates) {
+          const handle = this.level.balloonGateMeshes.get(gate.id);
+          if (handle) {
+            handle.leftDoor.position.x = -handle.baseHalfSpan - gate.openRatio * handle.openShift;
+            handle.rightDoor.position.x = handle.baseHalfSpan + gate.openRatio * handle.openShift;
+            if (handle.padGlowMat) {
+              handle.padGlowMat.color.setHex(
+                gate.openRatio >= 0.9 ? 0x10b981 : gate.pusherIds.length > 0 ? 0xfacc15 : 0x38bdf8
+              );
+            }
+          }
+          if (gate.openRatio < 0.82 && this.level.balloonGateColliders) {
+            const col = this.level.balloonGateColliders.find((c) => c.gateId === gate.id);
+            if (col && Math.abs(this.px) <= col.halfWidth && this.py < col.yBase + col.height) {
+              const dz = this.pz - col.z;
+              const minSep = col.halfDepth + PLAYER_RADIUS;
+              if (Math.abs(dz) < minSep) {
+                this.pz = col.z + (dz >= 0 ? minSep : -minSep);
+                this.vz = 0;
+              }
+            }
+          }
+        }
+      }
+
+      // Detect standing on cooperative push pads and sync with server
+      if (this.level.balloonPushPads && this.screen === 'playing') {
+        const nowTouching = new Set<string>();
+        for (const pad of this.level.balloonPushPads) {
+          if (Math.hypot(this.px - pad.x, this.pz - pad.z) <= pad.radius) {
+            nowTouching.add(pad.gateId);
+          }
+        }
+        for (const pad of this.level.balloonPushPads) {
+          const id = pad.gateId;
+          const was = this.activeBalloonGatePushes.has(id);
+          const nowOn = nowTouching.has(id);
+          if (nowOn && !was) {
+            this.activeBalloonGatePushes.add(id);
+            this.dispatchSharedBalloonAction({ action: 'gate_push', gateId: id, pushing: true });
+          }
+        }
+        for (const prevId of Array.from(this.activeBalloonGatePushes)) {
+          if (!nowTouching.has(prevId)) {
+            this.activeBalloonGatePushes.delete(prevId);
+            this.dispatchSharedBalloonAction({ action: 'gate_push', gateId: prevId, pushing: false });
+          }
+        }
+      }
+
+      this.sharedBalloonVisuals.sync(
+        this.sharedBalloonState,
+        (id) => {
+          if (id === (this.selfPlayerId ?? 'solo_hero')) {
+            return { x: this.px, y: this.py, z: this.pz };
+          }
+          const av = this.remoteAvatars.get(id);
+          return av
+            ? { x: av.rig.root.position.x, y: av.rig.root.position.y, z: av.rig.root.position.z }
+            : null;
+        },
+        this.simTime,
+        dt
+      );
+    }
   }
 
   private updateRemoteAvatars(dt: number): void {
@@ -2475,11 +2861,23 @@ export class QafzatGameEngine {
       while (diff < -Math.PI) diff += Math.PI * 2;
       r.rotation.y += diff * smooth;
 
+      const nowPerf = performance.now();
+      if (av.activeEmote && av.activeEmoteUntil && nowPerf >= av.activeEmoteUntil) {
+        av.activeEmote = null;
+        if (av.emoteSprite) av.emoteSprite.visible = false;
+      }
+      if (av.activeEmote && av.emoteSprite) {
+        const remaining = Math.max(0, (av.activeEmoteUntil ?? 0) - nowPerf);
+        const bob = Math.sin(this.simTime * 7.5) * 0.14;
+        av.emoteSprite.position.set(r.position.x, r.position.y + 2.65 + bob, r.position.z);
+        av.emoteSprite.material.opacity = remaining < 500 ? remaining / 500 : 1;
+      }
+
       const effectiveAnim =
-        av.punchAnimUntil && performance.now() < av.punchAnimUntil ? 'punch' : av.anim;
+        av.punchAnimUntil && nowPerf < av.punchAnimUntil ? 'punch' : av.anim;
       const remoteSpeed =
         effectiveAnim === 'sprint' ? 14 : effectiveAnim === 'run' ? 9.5 : effectiveAnim === 'walk' ? 3.5 : 0;
-      av.rig.updateAnimation(dt, effectiveAnim, remoteSpeed, 1, 0);
+      av.rig.updateAnimation(dt, effectiveAnim, remoteSpeed, 1, 0, av.activeEmote ?? null);
     }
 
     // Update Mirror Team / Iron Chain 3D visuals & coupling physics
@@ -2570,10 +2968,10 @@ export class QafzatGameEngine {
       const isMansion = this.stageId === 'monster_mansion';
       const isTower = this.stageId === 'heroes_tower';
       const sideSign = this.menuHeroSide === 'left' ? 1 : -1;
-      const sway = Math.sin(this.simTime * 0.32) * 0.85;
-      let camX = this.px + sideSign * (isMansion ? 1.5 : 1.75) + sway;
-      const camY = this.py + (isMansion ? 2.15 : 2.35) + Math.sin(this.simTime * 0.45) * 0.22;
-      let camZ = this.pz + (isMansion ? 5.6 : isTower ? 6.6 : 6.2);
+      const sway = Math.sin(this.simTime * 0.32) * 0.55;
+      let camX = this.px + sideSign * (isMansion ? 1.85 : 2.2) + sway;
+      const camY = this.py + (isMansion ? 2.2 : 2.4) + Math.sin(this.simTime * 0.45) * 0.2;
+      let camZ = this.pz + (isMansion ? 6.1 : isTower ? 7.1 : 6.8);
       if (isMansion) {
         camX = THREE.MathUtils.clamp(camX, -22, 22);
         camZ = THREE.MathUtils.clamp(camZ, -138, 10.2);
@@ -2588,8 +2986,8 @@ export class QafzatGameEngine {
       _camTargetPos.set(camX, camY, camZ);
       // Offset look target opposite the hero so hero sits cleanly in the unobstructed half of 16:9
       _camLookAt.set(
-        this.px + sideSign * (isMansion ? 1.35 : 1.65),
-        this.py + 1.2,
+        this.px + sideSign * (isMansion ? 1.7 : 2.05),
+        this.py + 1.15,
         this.pz - 1.2
       );
       this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camTargetPos.x, 3.2, dt);
@@ -2865,8 +3263,17 @@ export class QafzatGameEngine {
     this.clearWeather();
     this.teamVisuals.dispose();
     this.partyVisuals.dispose();
+    this.sharedBalloonVisuals.dispose();
     this.soloSquidEngine = null;
+    this.soloBalloonEngine = null;
     this.clearRemotePlayers();
+    if (this.selfEmoteSprite) {
+      this.scene.remove(this.selfEmoteSprite);
+      this.selfEmoteSprite.material.dispose();
+      this.selfEmoteSprite = null;
+    }
+    this.emoteTextureCache.forEach((tex) => tex.dispose());
+    this.emoteTextureCache.clear();
     this.playerRig.dispose();
     this.particles.dispose();
     this.level.dispose();

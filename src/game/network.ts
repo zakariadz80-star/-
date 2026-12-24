@@ -15,6 +15,9 @@ import type { ChallengeMode, DifficultyId, StageId } from './stages.ts';
 import type { LanHostController } from './lanBridge.ts';
 import type { PartyActionPayload, PartyMatchState } from './partyTypes.ts';
 import type { SquidActionPayload, SquidTournamentState } from './squidTypes.ts';
+import type { SharedBalloonActionPayload, SharedBalloonMatchState } from './sharedBalloonTypes.ts';
+import type { EmoteEventPayload, EmoteId } from './emotes.ts';
+import type { QuickSoundEventPayload, QuickSoundId } from './quickSounds.ts';
 
 const ONLINE_TOKEN_STORAGE_KEY = 'qafzat_alabtal_ws_token';
 const LAN_TOKEN_STORAGE_KEY = 'qafzat_alabtal_lan_token';
@@ -43,6 +46,7 @@ export interface NetworkCallbacks {
   onRaceStart?: (raceStartedAt: number) => void;
   onPartyState?: (partyState: PartyMatchState) => void;
   onSquidState?: (squidState: SquidTournamentState) => void;
+  onSharedBalloonState?: (balloonState: SharedBalloonMatchState) => void;
   onPlayerPunch?: (
     playerId: string,
     x: number,
@@ -52,6 +56,8 @@ export interface NetworkCallbacks {
     dirZ: number
   ) => void;
   onRankings?: (rankings: RoomRankingEntry[], teamResults?: TeamResultEntry[]) => void;
+  onEmote?: (payload: EmoteEventPayload) => void;
+  onQuickSound?: (payload: QuickSoundEventPayload) => void;
   onConnectionState?: (state: ConnectionState) => void;
 }
 
@@ -391,6 +397,9 @@ export class MultiplayerClient {
       case 'room:squid_state':
         this.callbacks.onSquidState?.(msg.squidState);
         break;
+      case 'room:balloon_state':
+        this.callbacks.onSharedBalloonState?.(msg.balloonState);
+        break;
       case 'room:player_punch':
         this.callbacks.onPlayerPunch?.(
           msg.playerId,
@@ -400,6 +409,24 @@ export class MultiplayerClient {
           msg.dirX,
           msg.dirZ
         );
+        break;
+      case 'room:emote':
+        this.callbacks.onEmote?.({
+          eventId: msg.eventId,
+          playerId: msg.playerId,
+          playerName: msg.playerName,
+          emoteId: msg.emoteId,
+          sentAtMs: msg.sentAtMs,
+        });
+        break;
+      case 'room:sound_play':
+        this.callbacks.onQuickSound?.({
+          eventId: msg.eventId,
+          playerId: msg.playerId,
+          playerName: msg.playerName,
+          soundId: msg.soundId,
+          sentAtMs: msg.sentAtMs,
+        });
         break;
       case 'room:rankings':
         this.callbacks.onRankings?.(msg.rankings, msg.teamResults);
@@ -537,6 +564,21 @@ export class MultiplayerClient {
   public sendSquidAction(payload: SquidActionPayload): void {
     if (!this.isConnected()) return;
     this.send({ type: 'squid:action', ...payload });
+  }
+
+  public sendSharedBalloonAction(payload: SharedBalloonActionPayload): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'balloon:action', ...payload });
+  }
+
+  public sendEmote(emoteId: EmoteId, eventId: string): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'emote:send', emoteId, eventId });
+  }
+
+  public sendQuickSound(soundId: QuickSoundId, eventId: string): void {
+    if (!this.isConnected()) return;
+    this.send({ type: 'sound:play', soundId, eventId });
   }
 
   public dispose(): void {

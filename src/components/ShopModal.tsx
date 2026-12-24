@@ -142,8 +142,8 @@ export function ShopModal({ profile, onBuyOrEquip, onOpenCharacter, onClose }: S
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/84 p-3">
-      <div className="panel-arena animate-menu-rise w-full max-w-5xl rounded-3xl p-4 sm:p-5 text-right max-h-[95%] flex flex-col">
+    <div className="modal-backdrop absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/84 p-2 sm:p-3">
+      <div className="panel-arena modal-card w-full max-w-5xl rounded-3xl p-3 sm:p-5 text-right flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -307,7 +307,7 @@ export function ShopModal({ profile, onBuyOrEquip, onOpenCharacter, onClose }: S
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 pl-1 pb-1 content-start">
+            <div className="menu-scroll flex-1 min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 pl-1 pb-1 content-start">
               {visibleItems.map((item) => {
                 const owned = isItemOwned(profile, item.category, item.itemId);
                 const equipped = isEquipped(profile, item);

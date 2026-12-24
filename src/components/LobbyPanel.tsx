@@ -98,8 +98,8 @@ export function LobbyPanel({
   const teamIncomplete = Boolean(stageDef.teamMode && connectedCount < requiredCount);
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#060d20]/58 p-3">
-      <div className="panel-arena w-full max-w-2xl rounded-3xl p-4 sm:p-5 text-right max-h-[94%] overflow-y-auto">
+    <div className="modal-backdrop absolute inset-0 z-20 flex items-center justify-center bg-[#060d20]/62 p-2 sm:p-3">
+      <div className="panel-arena modal-card menu-scroll w-full max-w-2xl rounded-3xl p-3 sm:p-5 text-right">
         {/* Header: Room Name, Code, Connection Status */}
         <div className="flex flex-wrap items-start justify-between gap-3 mb-3 pb-3 border-b border-slate-700/80">
           <div>
@@ -245,7 +245,7 @@ export function LobbyPanel({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto">
+          <div className="menu-scroll grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-52">
             {room.players.map((p) => {
               const color = getColorPreset(p.appearance.colorId);
               const outfitName =

@@ -19,6 +19,13 @@ import buttonOrderImg from '../assets/images/button_order_thumb_1797955774465.jp
 import targetAimImg from '../assets/images/target_aim_thumb_1797955776446.jpg';
 import coopRelayImg from '../assets/images/coop_relay_thumb_1797955775324.jpg';
 import giantChaosImg from '../assets/images/giant_chaos_thumb_1797960110052.jpg';
+import dpbBridgesImg from '../assets/images/dpb_bridges_thumb_1798129007002.jpg';
+import dpbBarriersImg from '../assets/images/dpb_barriers_thumb_1798128879733.jpg';
+import dpbSnowballsImg from '../assets/images/dpb_snowballs_thumb_1798128879851.jpg';
+import dpbLogsImg from '../assets/images/dpb_logs_thumb_1798128882102.jpg';
+import dpbWindImg from '../assets/images/dpb_wind_thumb_1798129047889.jpg';
+import dpbCannonsImg from '../assets/images/dpb_cannons_thumb_1798129312711.jpg';
+import dpbFinalImg from '../assets/images/dpb_final_thumb_1798129050720.jpg';
 
 function svgToDataUri(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg.trim())}`;
@@ -485,6 +492,13 @@ export const STAGE_ART_MAP: Record<StageId, string> = {
   squid_aim: targetAimImg,
   squid_coop: coopRelayImg,
   giant_chaos: giantChaosImg,
+  dpb_bridges: dpbBridgesImg,
+  dpb_barriers: dpbBarriersImg,
+  dpb_snowballs: dpbSnowballsImg,
+  dpb_logs: dpbLogsImg,
+  dpb_wind: dpbWindImg,
+  dpb_cannons: dpbCannonsImg,
+  dpb_final: dpbFinalImg,
 };
 
 export function getStageArt(id: StageId): string {

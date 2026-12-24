@@ -31,6 +31,9 @@ export interface UiStrings {
   sfxDesc: string;
   musicTitle: string;
   musicDesc: string;
+  quickSoundsTitle: string;
+  quickSoundsDesc: string;
+  quickSoundCooldownLabel: string;
   qualityTitle: string;
   qualityDesc: string;
   qualityLow: string;
@@ -80,6 +83,9 @@ const AR_STRINGS: UiStrings = {
   sfxDesc: 'أصوات القفز والخطوات والتصادم',
   musicTitle: 'موسيقى المراحل',
   musicDesc: 'لحن حماسي مختلف لكل ساحة',
+  quickSoundsTitle: 'الأصوات السريعة',
+  quickSoundsDesc: 'منفصلة عن التعابير المرئية · تُسمع للجميع عند ربط الملفات',
+  quickSoundCooldownLabel: 'مدة الانتظار بين الأصوات',
   qualityTitle: 'جودة الرسومات',
   qualityDesc: 'العالية تفعّل الإضاءة المتوهجة والظلال الحادة',
   qualityLow: 'منخفضة',
@@ -129,6 +135,9 @@ const EN_STRINGS: UiStrings = {
   sfxDesc: 'Jump, footstep, and collision audio',
   musicTitle: 'Stage Music',
   musicDesc: 'Dynamic soundtrack for every arena',
+  quickSoundsTitle: 'Quick Sounds',
+  quickSoundsDesc: 'Separate from visual Emotes · heard by all when clips are linked',
+  quickSoundCooldownLabel: 'Sound Cooldown',
   qualityTitle: 'Graphics Quality',
   qualityDesc: 'High enables sharper shadows and bloom lighting',
   qualityLow: 'Low',

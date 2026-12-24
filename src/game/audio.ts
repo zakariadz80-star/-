@@ -450,6 +450,29 @@ export class SoundFX {
     });
   }
 
+  // ===== Shared Balloon Co-op SFX =====
+  public balloonPop(): void {
+    this.noiseBurst(0.14, 1950, 0.32);
+    this.noiseBurst(0.24, 620, 0.22);
+    this.tone(360, 52, 0.18, 'sawtooth', 0.22, 0);
+    this.tone(920, 140, 0.11, 'square', 0.12, 0.008);
+    this.tone(240, 95, 0.3, 'triangle', 0.11, 0.12);
+  }
+
+  public balloonStretchWarn(): void {
+    // Tense rubber creak + urgent soft warning chirp
+    this.tone(420, 680, 0.14, 'sawtooth', 0.075, 0);
+    this.tone(720, 890, 0.12, 'triangle', 0.09, 0.08);
+    this.noiseBurst(0.08, 2400, 0.06);
+  }
+
+  public balloonBump(): void {
+    // Hollow rubbery thump bounce
+    this.tone(290, 140, 0.12, 'sine', 0.18, 0);
+    this.tone(180, 260, 0.09, 'triangle', 0.09, 0.05);
+    this.noiseBurst(0.07, 740, 0.09);
+  }
+
   private musicTimer: number | null = null;
   private musicMuted = false;
   private musicDesired = false;
@@ -503,6 +526,13 @@ export class SoundFX {
       squid_marbles: { tempo: 380, notes: [220.0, 261.6, 329.6, 293.7, 246.9, 293.7, 261.6, 220.0], wave: 'sine' },
       squid_glass_bridge: { tempo: 250, notes: [246.9, 293.7, 369.9, 293.7, 261.6, 329.6, 392.0, 246.9], wave: 'triangle' },
       squid_final: { tempo: 195, notes: [196.0, 246.9, 293.7, 392.0, 369.9, 293.7, 246.9, 220.0], wave: 'sawtooth' },
+      dpb_bridges: { tempo: 245, notes: [329.6, 392.0, 493.9, 440.0, 392.0, 329.6, 293.7, 349.2], wave: 'triangle' },
+      dpb_barriers: { tempo: 230, notes: [261.6, 329.6, 349.2, 440.0, 392.0, 329.6, 293.7, 392.0], wave: 'triangle' },
+      dpb_snowballs: { tempo: 225, notes: [392.0, 440.0, 523.3, 659.3, 587.3, 523.3, 440.0, 392.0], wave: 'sine' },
+      dpb_logs: { tempo: 240, notes: [293.7, 349.2, 440.0, 392.0, 329.6, 293.7, 261.6, 349.2], wave: 'triangle' },
+      dpb_wind: { tempo: 200, notes: [440.0, 523.3, 659.3, 784.0, 659.3, 523.3, 493.9, 587.3], wave: 'triangle' },
+      dpb_cannons: { tempo: 205, notes: [196.0, 261.6, 293.7, 329.6, 293.7, 220.0, 196.0, 246.9], wave: 'sawtooth' },
+      dpb_final: { tempo: 185, notes: [261.6, 329.6, 392.0, 523.3, 493.9, 392.0, 349.2, 523.3], wave: 'sawtooth' },
     };
     const theme = themes[stageId] ?? themes.hammers_hell;
 

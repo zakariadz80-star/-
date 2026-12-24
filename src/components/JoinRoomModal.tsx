@@ -54,10 +54,10 @@ export function JoinRoomModal({
   const shownError = localError || errorMessage;
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/82 p-3">
+    <div className="modal-backdrop absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/82 p-2 sm:p-3">
       <form
         onSubmit={handleSubmit}
-        className="panel-arena w-full max-w-md rounded-3xl p-4 sm:p-5 text-right max-h-[94%] overflow-y-auto"
+        className="panel-arena modal-card menu-scroll w-full max-w-md rounded-3xl p-3.5 sm:p-5 text-right"
       >
         <div className="flex items-center justify-between gap-4 mb-3">
           <div>

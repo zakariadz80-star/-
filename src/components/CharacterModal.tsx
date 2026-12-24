@@ -438,7 +438,7 @@ export function CharacterModal({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex flex-col overflow-hidden bg-[#060b1d] text-white"
+      className="modal-backdrop absolute inset-0 z-40 flex flex-col overflow-hidden bg-[#060b1d] text-white"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -543,7 +543,7 @@ export function CharacterModal({
         {/* Right Column (RTL start): 9 Category Tabs */}
         <nav
           aria-label="فئات تخصيص الشخصية"
-          className="relative z-10 w-[104px] sm:w-[126px] shrink-0 bg-[#0b1633]/95 border-l border-slate-700/80 overflow-y-auto p-1.5 flex flex-col gap-1"
+          className="relative z-10 menu-scroll w-[96px] sm:w-[126px] shrink-0 bg-[#0b1633]/95 border-l border-slate-700/80 p-1.5 flex flex-col gap-1"
         >
           {TABS.map((t) => {
             const Icon = t.icon;
@@ -703,7 +703,7 @@ export function CharacterModal({
           </div>
 
           {/* Items Grid */}
-          <div ref={itemsScrollRef} className="flex-1 min-h-0 overflow-y-auto p-2">
+          <div ref={itemsScrollRef} className="menu-scroll flex-1 min-h-0 p-2">
             {visibleEntries.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center gap-2 p-3">
                 <p className="text-xs text-slate-300 font-bold">

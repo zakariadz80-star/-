@@ -5,6 +5,7 @@ import {
   type CharacterAppearance,
   type PlayerAnimState,
 } from './types.ts';
+import type { EmoteId } from './emotes.ts';
 
 export interface CharacterRig {
   root: THREE.Group;
@@ -24,7 +25,8 @@ export interface CharacterRig {
     anim: PlayerAnimState,
     horizSpeed: number,
     squashY: number,
-    heightAboveGround: number
+    heightAboveGround: number,
+    activeEmote?: EmoteId | null
   ) => void;
   setAppearance: (next: CharacterAppearance) => void;
 }
@@ -1060,7 +1062,7 @@ export function createCharacterRig(
       rebuildModularParts();
     },
 
-    updateAnimation(dt, anim, horizSpeed, squashY, heightAboveGround) {
+    updateAnimation(dt, anim, horizSpeed, squashY, heightAboveGround, activeEmote) {
       animTime += dt;
 
       // Reset flip spin cleanly when entering spin states
@@ -1391,6 +1393,104 @@ export function createCharacterRig(
         tTorsoRz = Math.sin(animTime * 1.2) * 0.025;
         tLArmRx = 0.08 + Math.sin(animTime * 2.5) * 0.05;
         tRArmRx = 0.08 - Math.sin(animTime * 2.5) * 0.05;
+      }
+
+      // Expressive visual emote pose override (ZERO audio)
+      if (activeEmote && anim !== 'knockback' && anim !== 'double_jump' && anim !== 'roll' && anim !== 'punch') {
+        const isMoving = horizSpeed > 1.2;
+        blendLambda = 18;
+        if (activeEmote === 'laugh') {
+          tTorsoY = Math.abs(Math.sin(animTime * 13)) * 0.16;
+          tTorsoRx = 0.24 + Math.sin(animTime * 16) * 0.14;
+          tTorsoRz = Math.sin(animTime * 9) * 0.12;
+          tLArmRx = -0.85 + Math.sin(animTime * 14) * 0.15;
+          tRArmRx = -0.85 - Math.sin(animTime * 14) * 0.15;
+          tLArmRz = 0.12;
+          tRArmRz = -0.12;
+        } else if (activeEmote === 'angry') {
+          tTorsoY = Math.abs(Math.sin(animTime * 10)) * 0.08;
+          tTorsoRx = -0.28 + Math.sin(animTime * 20) * 0.06;
+          tTorsoRz = Math.sin(animTime * 18) * 0.14;
+          tLArmRx = -0.55;
+          tRArmRx = -0.55;
+          tLArmRz = 0.65 + Math.sin(animTime * 18) * 0.22;
+          tRArmRz = -0.65 - Math.sin(animTime * 18) * 0.22;
+          if (!isMoving) {
+            tLLegRx = Math.sin(animTime * 14) * 0.48;
+            tRLegRx = -Math.sin(animTime * 14) * 0.48;
+          }
+        } else if (activeEmote === 'cry') {
+          tTorsoY = -0.1 + Math.sin(animTime * 12) * 0.04;
+          tTorsoRx = -0.34;
+          tTorsoRz = Math.sin(animTime * 7) * 0.1;
+          tLArmRx = -2.25 + Math.sin(animTime * 12) * 0.12;
+          tRArmRx = -2.25 - Math.sin(animTime * 12) * 0.12;
+          tLArmRz = -0.18;
+          tRArmRz = 0.18;
+        } else if (activeEmote === 'surprise') {
+          tTorsoY = 0.26 + Math.abs(Math.sin(animTime * 10)) * 0.08;
+          tTorsoRx = 0.28;
+          tLArmRx = -2.35;
+          tRArmRx = -2.35;
+          tLArmRz = 0.95;
+          tRArmRz = -0.95;
+          if (!isMoving) {
+            tLLegRx = 0.35;
+            tRLegRx = -0.25;
+          }
+        } else if (activeEmote === 'clap') {
+          tTorsoY = Math.abs(Math.sin(animTime * 8)) * 0.12;
+          tLArmRx = -1.48;
+          tRArmRx = -1.48;
+          const clapAmt = Math.abs(Math.sin(animTime * 13)) * 0.56;
+          tLArmRz = -0.28 + clapAmt;
+          tRArmRz = 0.28 - clapAmt;
+        } else if (activeEmote === 'cheer') {
+          const hop = Math.abs(Math.sin(animTime * 8.2)) * 0.28;
+          tTorsoY = hop;
+          tTorsoRz = Math.sin(animTime * 5) * 0.12;
+          tLArmRx = -2.68 + Math.sin(animTime * 11) * 0.26;
+          tRArmRx = -2.68 - Math.sin(animTime * 11) * 0.26;
+          tLArmRz = 0.54;
+          tRArmRz = -0.54;
+          if (!isMoving) {
+            tLLegRx = -hop * 0.7;
+            tRLegRx = hop * 0.5;
+          }
+        } else if (activeEmote === 'dance') {
+          tTorsoY = Math.abs(Math.sin(animTime * 9)) * 0.24;
+          tTorsoRz = Math.sin(animTime * 5.2) * 0.18;
+          if (!isMoving) {
+            bodyPivot.rotation.y += dt * 6.5;
+            tLLegRx = Math.sin(animTime * 10) * 0.48;
+            tRLegRx = -Math.sin(animTime * 10) * 0.48;
+          }
+          tLArmRx = -1.65 + Math.sin(animTime * 10) * 0.7;
+          tRArmRx = -1.65 - Math.sin(animTime * 10) * 0.7;
+          tLArmRz = 0.85;
+          tRArmRz = -0.85;
+        } else if (activeEmote === 'win') {
+          const hop = Math.abs(Math.sin(animTime * 6.5)) * 0.34;
+          tTorsoY = hop;
+          tTorsoRx = -0.08;
+          tLArmRx = -2.75;
+          tRArmRx = -2.75;
+          tLArmRz = 0.58 + Math.sin(animTime * 8) * 0.2;
+          tRArmRz = -0.58 - Math.sin(animTime * 8) * 0.2;
+          ventGlowMat.emissive.setHex(0xfacc15);
+          ventGlowMat.emissiveIntensity = 1.6;
+        } else if (activeEmote === 'success') {
+          const hop = Math.abs(Math.sin(animTime * 5.8)) * 0.2;
+          tTorsoY = hop;
+          tTorsoRx = -0.14;
+          tTorsoRz = Math.sin(animTime * 4) * 0.08;
+          tRArmRx = -2.45 + Math.sin(animTime * 9.5) * 0.25;
+          tRArmRz = -0.32;
+          tLArmRx = -0.65;
+          tLArmRz = 0.55;
+          ventGlowMat.emissive.setHex(0x22c55e);
+          ventGlowMat.emissiveIntensity = 1.4;
+        }
       }
 
       // Smoothly damp every joint to prevent harsh animation pops

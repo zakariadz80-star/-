@@ -1,6 +1,9 @@
 import type { ChallengeMode, DifficultyId, StageId } from './stages.ts';
 import type { PartyActionPayload, PartyMatchState } from './partyTypes.ts';
 import type { SquidActionPayload, SquidTournamentState } from './squidTypes.ts';
+import type { SharedBalloonActionPayload, SharedBalloonMatchState } from './sharedBalloonTypes.ts';
+import type { EmoteId } from './emotes.ts';
+import type { QuickSoundId } from './quickSounds.ts';
 
 export type GameScreen = 'menu' | 'lobby' | 'countdown' | 'playing' | 'paused' | 'finished';
 
@@ -389,6 +392,7 @@ export interface RoomSnapshot {
   mirrorStates?: Record<TeamId, MirrorTeamState>;
   partyState?: PartyMatchState | null;
   squidState?: SquidTournamentState | null;
+  sharedBalloonState?: SharedBalloonMatchState | null;
   raceStartedAt: number | null;
   countdownEndsAt: number | null;
   serverTimeMs: number;
@@ -440,6 +444,8 @@ export type AppLanguage = 'ar' | 'en';
 export interface GameSettings {
   muted: boolean;
   musicMuted: boolean;
+  quickSoundsEnabled?: boolean;
+  quickSoundCooldownSec?: number;
   qualityPreset: QualityPreset;
   showTouchControls: boolean;
   cameraSensitivity: number;
@@ -507,7 +513,10 @@ export type ClientMessage =
   | { type: 'player:punch'; dirX: number; dirZ: number }
   | ({ type: 'party:action' } & PartyActionPayload)
   | { type: 'squid:start'; startAtRound?: number; singleRound?: boolean }
-  | ({ type: 'squid:action' } & SquidActionPayload);
+  | ({ type: 'squid:action' } & SquidActionPayload)
+  | ({ type: 'balloon:action' } & SharedBalloonActionPayload)
+  | { type: 'emote:send'; emoteId: EmoteId; eventId: string }
+  | { type: 'sound:play'; soundId: QuickSoundId; eventId: string };
 
 // Server -> Client WebSocket Messages
 export type ServerMessage =
@@ -549,6 +558,7 @@ export type ServerMessage =
   | { type: 'room:race_start'; raceStartedAt: number; serverTimeMs: number }
   | { type: 'room:party_state'; partyState: PartyMatchState }
   | { type: 'room:squid_state'; squidState: SquidTournamentState }
+  | { type: 'room:balloon_state'; balloonState: SharedBalloonMatchState }
   | {
       type: 'room:player_punch';
       playerId: string;
@@ -557,5 +567,21 @@ export type ServerMessage =
       z: number;
       dirX: number;
       dirZ: number;
+    }
+  | {
+      type: 'room:emote';
+      eventId: string;
+      playerId: string;
+      playerName: string;
+      emoteId: EmoteId;
+      sentAtMs: number;
+    }
+  | {
+      type: 'room:sound_play';
+      eventId: string;
+      playerId: string;
+      playerName: string;
+      soundId: QuickSoundId;
+      sentAtMs: number;
     }
   | { type: 'room:rankings'; rankings: RoomRankingEntry[]; teamResults?: TeamResultEntry[] };

@@ -325,6 +325,28 @@ export interface StageLevel {
   }>;
   squidFinalZoneRing?: THREE.Mesh;
   squidPiggyCoins?: THREE.Object3D;
+  // Shared Balloon Co-op hooks
+  balloonGateMeshes?: Map<string, {
+    leftDoor: THREE.Object3D;
+    rightDoor: THREE.Object3D;
+    baseHalfSpan: number;
+    openShift: number;
+    padGlowMat?: THREE.MeshBasicMaterial;
+  }>;
+  balloonPushPads?: Array<{
+    gateId: string;
+    x: number;
+    z: number;
+    radius: number;
+  }>;
+  balloonGateColliders?: Array<{
+    gateId: string;
+    z: number;
+    halfWidth: number;
+    halfDepth: number;
+    height: number;
+    yBase: number;
+  }>;
   update: (time: number, dt: number) => void;
   queryGround: (px: number, py: number, pz: number, radius: number) => GroundHit | null;
   notifyPlatformStep: (plat: PlatformSurface) => void;

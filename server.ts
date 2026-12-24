@@ -32,6 +32,18 @@ import { PartyMatchEngine } from './src/game/partyEngineCore.ts';
 import type { PartyActionPayload } from './src/game/partyTypes.ts';
 import { SquidTournamentEngine } from './src/game/squidEngineCore.ts';
 import { SQUID_ROUNDS, isSquidStageId, type SquidActionPayload } from './src/game/squidTypes.ts';
+import { SharedBalloonEngine } from './src/game/sharedBalloonEngine.ts';
+import { isSharedBalloonStage, type SharedBalloonActionPayload } from './src/game/sharedBalloonTypes.ts';
+import {
+  EMOTE_SERVER_COOLDOWN_MS,
+  isEmoteId,
+  sanitizeEmoteEventId,
+} from './src/game/emotes.ts';
+import {
+  QUICK_SOUND_SERVER_MIN_COOLDOWN_MS,
+  isQuickSoundId,
+  sanitizeQuickSoundEventId,
+} from './src/game/quickSounds.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_PLAYERS_PER_ROOM = 12;
@@ -64,6 +76,8 @@ interface ServerPlayer extends PlayerNetState {
   disconnectTimer: NodeJS.Timeout | null;
   lastStateAt: number;
   lastPunchAt?: number;
+  lastEmoteAt?: number;
+  lastQuickSoundAt?: number;
 }
 
 interface ServerRoom {
@@ -86,6 +100,8 @@ interface ServerRoom {
   squidEngine?: SquidTournamentEngine | null;
   squidTimer?: NodeJS.Timeout | null;
   lastSquidStageId?: StageId | null;
+  balloonEngine?: SharedBalloonEngine | null;
+  balloonTimer?: NodeJS.Timeout | null;
   raceStartedAt: number | null;
   countdownEndsAt: number | null;
   countdownTimer: NodeJS.Timeout | null;
@@ -246,6 +262,106 @@ function startPartyLoop(room: ServerRoom): void {
       finishPartyRoom(room);
     }
   }, 125);
+}
+
+function stopSharedBalloonLoop(room: ServerRoom): void {
+  if (room.balloonTimer) {
+    clearInterval(room.balloonTimer);
+    room.balloonTimer = null;
+  }
+}
+
+function buildBalloonParticipants(room: ServerRoom) {
+  return Array.from(room.players.values()).map((p) => ({
+    id: p.id,
+    name: p.name,
+    x: p.x,
+    y: p.y,
+    z: p.z,
+    vx: p.vx,
+    vy: p.vy,
+    vz: p.vz,
+    connected: p.connected,
+  }));
+}
+
+function finishSharedBalloonRoom(room: ServerRoom): void {
+  stopSharedBalloonLoop(room);
+  const bs = room.balloonEngine?.state;
+  if (!bs) return;
+  room.phase = 'finished';
+  const entries: Array<{ id: string; score: number; timeMs: number }> = [];
+  for (const pair of bs.pairs) {
+    const score =
+      pair.status === 'finished' ? 10000 - (pair.rank ?? 99) * 100 : pair.status === 'active' ? 5000 + pair.integrity : pair.integrity;
+    const tMs = pair.finishTimeMs ?? Math.max(1000, Math.round(bs.elapsedMs));
+    entries.push({ id: pair.playerAId, score, timeMs: tMs });
+    if (pair.playerBId) entries.push({ id: pair.playerBId, score, timeMs: tMs });
+  }
+  for (const byeId of bs.byePlayerIds) {
+    entries.push({ id: byeId, score: 8000, timeMs: Math.max(1000, Math.round(bs.elapsedMs)) });
+  }
+  for (const wId of bs.waitingPlayerIds) {
+    entries.push({ id: wId, score: 1000, timeMs: Math.max(1000, Math.round(bs.elapsedMs)) });
+  }
+  entries.sort((a, b) => b.score - a.score || a.timeMs - b.timeMs);
+  const ranked: RoomRankingEntry[] = [];
+  entries.forEach((e, idx) => {
+    const p = room.players.get(e.id);
+    if (!p) return;
+    ranked.push({
+      id: p.id,
+      name: p.name,
+      appearance: p.appearance,
+      finishTimeMs: e.timeMs,
+      rank: idx + 1,
+      teamId: p.teamId ?? null,
+    });
+  });
+  room.rankings = ranked;
+  broadcast(room, { type: 'room:balloon_state', balloonState: room.balloonEngine!.getSnapshot() });
+  broadcast(room, { type: 'room:rankings', rankings: room.rankings });
+  broadcast(room, { type: 'room:state', room: toRoomSnapshot(room) });
+}
+
+function startSharedBalloonLoop(room: ServerRoom): void {
+  stopSharedBalloonLoop(room);
+  if (!isSharedBalloonStage(room.stageId)) {
+    room.balloonEngine = null;
+    return;
+  }
+  const stageDef = getStageDef(room.stageId);
+  room.balloonEngine = new SharedBalloonEngine(
+    room.stageId,
+    buildBalloonParticipants(room),
+    stageDef.finishZ,
+    Date.now(),
+    { soloPractice: false }
+  );
+  broadcast(room, { type: 'room:balloon_state', balloonState: room.balloonEngine.getSnapshot() });
+  room.balloonTimer = setInterval(() => {
+    if (room.phase !== 'playing' || !room.balloonEngine) {
+      stopSharedBalloonLoop(room);
+      return;
+    }
+    const res = room.balloonEngine.step(buildBalloonParticipants(room), Date.now());
+    for (const pair of res.finishedPairs) {
+      const pa = room.players.get(pair.playerAId);
+      const pb = pair.playerBId ? room.players.get(pair.playerBId) : undefined;
+      if (pa) {
+        pa.finished = true;
+        pa.finishTimeMs = pair.finishTimeMs;
+      }
+      if (pb) {
+        pb.finished = true;
+        pb.finishTimeMs = pair.finishTimeMs;
+      }
+    }
+    broadcast(room, { type: 'room:balloon_state', balloonState: room.balloonEngine.getSnapshot() });
+    if (res.endedNow) {
+      finishSharedBalloonRoom(room);
+    }
+  }, 100);
 }
 
 function stopSquidLoop(room: ServerRoom): void {
@@ -501,6 +617,7 @@ function toRoomSnapshot(room: ServerRoom): RoomSnapshot {
     mirrorStates: room.mirrorStates,
     partyState: room.partyEngine ? room.partyEngine.getSnapshot() : null,
     squidState: room.squidEngine ? room.squidEngine.getSnapshot() : null,
+    sharedBalloonState: room.balloonEngine ? room.balloonEngine.getSnapshot() : null,
     raceStartedAt: room.raceStartedAt,
     countdownEndsAt: room.countdownEndsAt,
     serverTimeMs: Date.now(),
@@ -813,7 +930,7 @@ function handleMessage(
 
       const stageDef = getStageDef(room.stageId);
       const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
-      if (stageDef.teamMode) {
+      if (stageDef.teamMode && !isSharedBalloonStage(room.stageId)) {
         const required = Math.max(stageDef.minPlayers ?? 4, room.targetPlayerCount);
         if (connectedCount < required) {
           send(player.ws, {
@@ -864,6 +981,7 @@ function handleMessage(
           serverTimeMs: startNow,
         });
         startPartyLoop(room);
+        startSharedBalloonLoop(room);
         broadcast(room, { type: 'room:state', room: toRoomSnapshot(room) });
       }, COUNTDOWN_MS);
       break;
@@ -878,8 +996,10 @@ function handleMessage(
         room.countdownTimer = null;
       }
       stopPartyLoop(room);
+      stopSharedBalloonLoop(room);
       stopSquidLoop(room);
       room.partyEngine = null;
+      room.balloonEngine = null;
       if (room.squidEngine) {
         room.stageId = 'squid_dorm';
         room.squidEngine = null;
@@ -951,6 +1071,7 @@ function handleMessage(
       if (!room || player.finished) return;
       if (room.phase !== 'playing' && room.phase !== 'countdown') return;
       if (room.squidEngine || isSquidStageId(room.stageId)) return;
+      if (room.balloonEngine || isSharedBalloonStage(room.stageId)) return;
 
       // Require server-verified elapsed time
       const elapsed = room.raceStartedAt
@@ -1078,6 +1199,46 @@ function handleMessage(
       break;
     }
 
+    case 'emote:send': {
+      if (!player.roomCode) return;
+      const room = rooms.get(player.roomCode);
+      if (!room) return;
+      if (!isEmoteId(msg.emoteId)) return;
+      const now = Date.now();
+      if (now - (player.lastEmoteAt ?? 0) < EMOTE_SERVER_COOLDOWN_MS) return;
+      player.lastEmoteAt = now;
+      const eventId = sanitizeEmoteEventId(msg.eventId, player.id.slice(0, 8));
+      broadcast(room, {
+        type: 'room:emote',
+        eventId,
+        playerId: player.id,
+        playerName: player.name,
+        emoteId: msg.emoteId,
+        sentAtMs: now,
+      });
+      break;
+    }
+
+    case 'sound:play': {
+      if (!player.roomCode) return;
+      const room = rooms.get(player.roomCode);
+      if (!room) return;
+      if (!isQuickSoundId(msg.soundId)) return;
+      const now = Date.now();
+      if (now - (player.lastQuickSoundAt ?? 0) < QUICK_SOUND_SERVER_MIN_COOLDOWN_MS) return;
+      player.lastQuickSoundAt = now;
+      const eventId = sanitizeQuickSoundEventId(msg.eventId, player.id.slice(0, 8));
+      broadcast(room, {
+        type: 'room:sound_play',
+        eventId,
+        playerId: player.id,
+        playerName: player.name,
+        soundId: msg.soundId,
+        sentAtMs: now,
+      });
+      break;
+    }
+
     case 'party:action': {
       if (!player.roomCode) return;
       const room = rooms.get(player.roomCode);
@@ -1094,6 +1255,31 @@ function handleMessage(
         broadcast(room, { type: 'room:party_state', partyState: room.partyEngine.getSnapshot() });
         if (room.partyEngine.state.ended) {
           finishPartyRoom(room);
+        }
+      }
+      break;
+    }
+
+    case 'balloon:action': {
+      if (!player.roomCode) return;
+      const room = rooms.get(player.roomCode);
+      if (!room || room.phase !== 'playing' || !room.balloonEngine) return;
+      const { type: _t, ...payload } = msg as { type: 'balloon:action' } & SharedBalloonActionPayload;
+      void _t;
+      const changed = room.balloonEngine.handleAction(
+        player.id,
+        payload,
+        buildBalloonParticipants(room),
+        Date.now()
+      );
+      if (changed) {
+        broadcast(room, { type: 'room:balloon_state', balloonState: room.balloonEngine.getSnapshot() });
+        const allDone =
+          room.balloonEngine.state.pairs.length > 0 &&
+          room.balloonEngine.state.pairs.every((p) => p.status !== 'active');
+        if (allDone && !room.balloonEngine.state.ended) {
+          room.balloonEngine.state.ended = true;
+          finishSharedBalloonRoom(room);
         }
       }
       break;

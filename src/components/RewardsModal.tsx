@@ -33,9 +33,9 @@ export function RewardsModal({
   return (
     <div
       dir={isEn ? 'ltr' : 'rtl'}
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/84 p-3"
+      className="modal-backdrop absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/84 p-2 sm:p-3"
     >
-      <div className="panel-arena animate-menu-rise w-full max-w-4xl rounded-3xl p-4 sm:p-5 max-h-[94%] flex flex-col gap-3">
+      <div className="panel-arena modal-card w-full max-w-4xl rounded-3xl p-3 sm:p-5 flex flex-col gap-2.5 sm:gap-3 overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -70,7 +70,7 @@ export function RewardsModal({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
+        <div className="menu-scroll flex-1 min-h-0 space-y-3 pr-0.5">
           {/* XP Progress Bar */}
           <div className="rounded-2xl bg-[#071026] border border-sky-500/35 px-3.5 py-2.5">
             <div className="flex items-center justify-between text-xs font-bold mb-1.5">

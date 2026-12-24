@@ -1,5 +1,9 @@
-import { Volume2, VolumeX, Smartphone, X, Music, Sparkles, Languages } from 'lucide-react';
+import { Volume2, VolumeX, Smartphone, X, Music, Sparkles, Languages, Music2 } from 'lucide-react';
 import { getUiText } from '../game/i18n.ts';
+import {
+  DEFAULT_QUICK_SOUND_COOLDOWN_SEC,
+  QUICK_SOUND_COOLDOWN_OPTIONS_SEC,
+} from '../game/quickSounds.ts';
 import type { GameSettings, QualityPreset } from '../game/types.ts';
 
 interface SettingsModalProps {
@@ -20,11 +24,11 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
   return (
     <div
       dir={lang === 'en' ? 'ltr' : 'rtl'}
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/82 p-3"
+      className="modal-backdrop absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/82 p-2 sm:p-3"
     >
-      <div className="panel-arena animate-menu-rise w-full max-w-md rounded-3xl p-4 sm:p-5 max-h-[94%] overflow-y-auto">
-        <div className="flex items-center justify-between gap-4 mb-3">
-          <h2 className="font-display text-2xl font-extrabold text-white">{t.settingsTitle}</h2>
+      <div className="panel-arena modal-card w-full max-w-md rounded-3xl p-3.5 sm:p-5 flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-4 mb-2.5 shrink-0">
+          <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">{t.settingsTitle}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -35,7 +39,7 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
           </button>
         </div>
 
-        <div className="space-y-3">
+        <div className="menu-scroll flex-1 min-h-0 space-y-2.5 pe-1">
           {/* Language Switcher */}
           <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-700/80">
             <div className="flex items-center gap-3">
@@ -113,6 +117,61 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
             </button>
           </div>
 
+          <div className="py-2 border-b border-slate-700/80 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Music2
+                  className={`w-5 h-5 shrink-0 ${
+                    settings.quickSoundsEnabled === false ? 'text-slate-500' : 'text-amber-300'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <div className="font-bold text-sm text-white">{t.quickSoundsTitle}</div>
+                  <div className="text-xs text-slate-400">{t.quickSoundsDesc}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdate({ quickSoundsEnabled: settings.quickSoundsEnabled === false })
+                }
+                className={`btn-arena px-4 py-1.5 rounded-xl font-bold text-xs border whitespace-nowrap shrink-0 ${
+                  settings.quickSoundsEnabled === false
+                    ? 'bg-slate-800 text-slate-300 border-slate-600'
+                    : 'bg-[#d97706] text-white border-amber-300/70'
+                }`}
+              >
+                {settings.quickSoundsEnabled === false ? t.muted : t.enabled}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 ps-8">
+              <span className="text-[11px] font-bold text-slate-300">
+                {t.quickSoundCooldownLabel}
+              </span>
+              <div className="flex items-center gap-1">
+                {QUICK_SOUND_COOLDOWN_OPTIONS_SEC.map((sec) => {
+                  const active =
+                    (settings.quickSoundCooldownSec ?? DEFAULT_QUICK_SOUND_COOLDOWN_SEC) === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => onUpdate({ quickSoundCooldownSec: sec })}
+                      className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold border tabular-nums ${
+                        active
+                          ? 'bg-amber-500 text-[#0b1633] border-amber-200'
+                          : 'bg-slate-800/90 text-slate-300 border-slate-600 hover:border-slate-400'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           <div className="py-2 border-b border-slate-700/80">
             <div className="flex items-center gap-2.5 mb-2">
               <Sparkles className="w-5 h-5 text-[#f59e0b]" />
@@ -185,7 +244,7 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
         <button
           type="button"
           onClick={onClose}
-          className="btn-arena w-full mt-5 py-2.5 rounded-2xl bg-[#1e40af] text-white font-display font-bold text-base border border-blue-400/30"
+          className="btn-arena w-full shrink-0 mt-3 py-2.5 rounded-2xl bg-[#1e40af] text-white font-display font-bold text-base border border-blue-400/30"
         >
           {t.saveAndClose}
         </button>

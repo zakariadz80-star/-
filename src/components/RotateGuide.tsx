@@ -7,8 +7,8 @@ interface RotateGuideProps {
 
 export function RotateGuide({ onLockLandscape, onDismiss }: RotateGuideProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#060b1d]/94 p-5 text-center">
-      <div className="panel-arena w-full max-w-sm rounded-3xl p-6">
+    <div className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#060b1d]/94 p-3 sm:p-5 text-center">
+      <div className="panel-arena modal-card menu-scroll w-full max-w-sm rounded-3xl p-4 sm:p-6">
         <div className="flex justify-center mb-4">
           <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-[#1e2d5c] border-2 border-[#e6a817]">
             <RotateCw className="w-8 h-8 text-[#f59e0b]" />

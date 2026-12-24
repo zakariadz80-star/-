@@ -48,20 +48,20 @@ export const SquidMenuModal: React.FC<SquidMenuModalProps> = ({
   return (
     <div
       dir={isEn ? 'ltr' : 'rtl'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-2.5 sm:p-4"
+      className="modal-backdrop absolute inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-2 sm:p-3"
     >
-      <div className="relative flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border-2 border-amber-400/55 bg-gradient-to-br from-[#0b132b] via-[#101c3a] to-[#082f2d] shadow-2xl">
+      <div className="modal-card relative flex w-full max-w-6xl flex-col overflow-hidden rounded-3xl border-2 border-amber-400/55 bg-gradient-to-br from-[#0b132b] via-[#101c3a] to-[#082f2d] shadow-2xl">
         {/* Top Championship Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-slate-950/65 px-4 py-2.5 sm:px-5 sm:py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-300/60 bg-gradient-to-br from-amber-400/25 to-pink-600/25 shadow-inner sm:h-11 sm:w-11">
-              <Trophy className="h-5 w-5 text-amber-300 sm:h-6 sm:w-6" />
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-slate-950/65 px-3 py-2 sm:px-5 sm:py-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-amber-300/60 bg-gradient-to-br from-amber-400/25 to-pink-600/25 shadow-inner sm:h-10 sm:w-10">
+              <Trophy className="h-5 w-5 text-amber-300" />
             </div>
-            <div>
-              <h2 className="text-base font-black tracking-wide text-white sm:text-xl">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-lg font-black tracking-wide text-white truncate">
                 {isEn ? '🏆 Championship — Squid Challenge' : '🏆 بطولة — تحدي البقاء'}
               </h2>
-              <p className="text-[11px] font-medium text-teal-200/90 sm:text-xs">
+              <p className="text-[10px] sm:text-xs font-medium text-teal-200/90 truncate">
                 {isEn
                   ? `Play any of the ${SQUID_ROUNDS.length} maps independently (Solo / Online / LAN), or enter the full elimination championship`
                   : `العب أي ماب من ${SQUID_ROUNDS.length} ماب بشكل مستقل (فردي / Online / LAN) أو ادخل البطولة الكاملة بنظام الإقصاء`}
@@ -73,14 +73,14 @@ export const SquidMenuModal: React.FC<SquidMenuModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={isEn ? 'Close' : 'إغلاق'}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-slate-800 text-slate-200 transition hover:border-pink-400 hover:bg-pink-600/30 hover:text-white active:scale-95 sm:h-10 sm:w-10"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-slate-800 text-slate-200 transition hover:border-pink-400 hover:bg-pink-600/30 hover:text-white active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-4">
+        <div className="menu-scroll flex-1 min-h-0 space-y-3 p-2.5 sm:space-y-4 sm:p-4">
           {/* Full Tournament Hero Banner */}
           <div className="flex flex-col gap-3 rounded-2xl border-2 border-pink-500/60 bg-gradient-to-l from-pink-950/75 via-slate-900/90 to-teal-950/80 p-3.5 shadow-xl lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
@@ -268,9 +268,9 @@ export const SquidMenuModal: React.FC<SquidMenuModalProps> = ({
 
         {/* Rules Modal Overlay */}
         {rulesRound && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-lg overflow-hidden rounded-2xl border-2 border-amber-400/60 bg-slate-900 shadow-2xl">
-              <div className="relative h-32 w-full overflow-hidden">
+          <div className="modal-backdrop absolute inset-0 z-[60] flex items-center justify-center bg-slate-950/82 p-2.5 sm:p-4 backdrop-blur-sm">
+            <div className="modal-card flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border-2 border-amber-400/60 bg-slate-900 shadow-2xl">
+              <div className="relative h-28 sm:h-32 w-full shrink-0 overflow-hidden">
                 <img
                   src={getStageArt(rulesRound.stageId)}
                   alt={isEn ? rulesRound.nameEn : rulesRound.nameAr}
@@ -296,7 +296,7 @@ export const SquidMenuModal: React.FC<SquidMenuModalProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-3 p-4">
+              <div className="menu-scroll flex-1 min-h-0 space-y-3 p-3.5 sm:p-4">
                 <ul className="space-y-1.5 text-xs leading-relaxed text-slate-200 sm:text-sm">
                   {(isEn ? rulesRound.rulesEn : rulesRound.rulesAr).map((rule, idx) => (
                     <li key={idx} className="flex items-start gap-2">

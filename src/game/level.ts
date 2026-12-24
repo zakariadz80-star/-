@@ -31,6 +31,7 @@ import {
   buildSquidMemoryArena,
 } from './levelsCannon.ts';
 import { buildGiantChaos } from './levelsGiantChaos.ts';
+import { buildSharedBalloonStage } from './levelsBalloon.ts';
 
 export type { StageLevel } from './levelTypes.ts';
 
@@ -101,6 +102,14 @@ export function buildStageLevel(
       return buildSquidCoopArena(scene, textures, difficulty);
     case 'giant_chaos':
       return buildGiantChaos(scene, textures, difficulty);
+    case 'dpb_bridges':
+    case 'dpb_barriers':
+    case 'dpb_snowballs':
+    case 'dpb_logs':
+    case 'dpb_wind':
+    case 'dpb_cannons':
+    case 'dpb_final':
+      return buildSharedBalloonStage(stageId, scene, textures, difficulty);
     case 'hammers_hell':
     default:
       return buildHammersHell(scene, textures, difficulty);

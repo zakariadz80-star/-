@@ -86,8 +86,8 @@ export function ProfileModal({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/84 p-3">
-      <div className="panel-arena animate-menu-rise w-full max-w-5xl rounded-3xl p-4 sm:p-5 text-right max-h-[95%] flex flex-col">
+    <div className="modal-backdrop absolute inset-0 z-40 flex items-center justify-center bg-[#060d20]/84 p-2 sm:p-3">
+      <div className="panel-arena modal-card w-full max-w-5xl rounded-3xl p-3 sm:p-5 text-right flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -188,7 +188,7 @@ export function ProfileModal({
           </div>
 
           {/* Right: Stats + Best Times + Independent Profiles Switcher */}
-          <div className="flex flex-col min-h-0 overflow-y-auto gap-3 pl-1">
+          <div className="flex flex-col min-h-0 menu-scroll gap-3 pl-1">
             {/* Stat cards */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <div className="rounded-2xl bg-[#0b1633] border border-amber-400/40 p-2.5 text-center">
